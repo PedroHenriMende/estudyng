@@ -1,0 +1,98 @@
+# Estudyng
+
+Ambiente de estudo com explicações, questões comentadas e planos. A área de preparação para a prova de Desenvolvimento Backend Java do SENAI Ribeirão Preto reúne as trilhas, a IDE, os exercícios e os simulados.
+
+## Edição com servidor
+
+Requer Node.js 22.13 ou superior e npm. O executor Java também requer Docker ativo e a imagem eclipse-temurin:21-jdk. Login, trilhas e a biblioteca do tutor funcionam sem o executor.
+
+```sh
+npm ci
+docker pull eclipse-temurin:21-jdk
+npm run build
+npm start
+```
+
+Abra [localhost:3000](http://localhost:3000) e crie sua conta. No primeiro npm start, o backend cria data/estudyng.sqlite e aplica as migrações. Mantenha a pasta data/ para preservar usuários e sessões ao reiniciar.
+
+### Render com Neon e Groq
+
+Publique o código em um repositório Git privado e use o `render.yaml` como Blueprint no Render. O Blueprint cria um serviço Node no plano **Free**. No Neon, crie um projeto no plano gratuito e use a URL de conexão com pool como `DATABASE_URL`. Crie uma chave no plano gratuito da Groq e informe-a como `GROQ_API_KEY` no Render. Guarde os dois valores como segredos do serviço. O Render informa o endereço `onrender.com` do serviço após o deploy.
+
+Na primeira inicialização, o servidor cria as tabelas de usuários e sessões no Postgres. O banco do ambiente local permanece em SQLite. O serviço só inicia se os dois segredos estiverem configurados. Para provisionar um gerente no Neon, execute `node server/create-manager.mjs` com `DATABASE_URL` no ambiente e o cadastro em JSON pela entrada padrão. O chat usa a Groq, a busca consulta Wikipédia e Crossref, e o OCR lê PDFs no navegador. A Groq recebe os trechos selecionados para responder à atividade. O editor Java abre na versão pública e a execução exige uma instalação separada do executor.
+
+O servidor escuta em 127.0.0.1. Atrás de um proxy HTTPS, configure ESTUDYNG_HTTPS=1 e preserve o cabeçalho Host da origem pública. Isso ativa Secure no cookie de sessão. PORT altera a porta local.
+
+Para usar o executor no Docker Desktop no Windows, execute no PowerShell com o Docker aberto:
+
+```powershell
+$env:JAVALAB_DOCKER_HOST = docker context inspect --format '{{.Endpoints.docker.Host}}'
+npm.cmd start
+```
+
+JAVA_IMAGE permite escolher outra imagem JDK. O progresso, os rascunhos e as sessões de estudo ficam no navegador, separados por conta. O progresso anterior permanece no armazenamento local legado. A edição com login não atribui esses registros a uma nova conta.
+
+### Alunos e gerentes
+
+O cadastro público cria contas de aluno. A tela de entrada tem acessos separados para **Aluno** e **Gerente**. O gerente consulta contas, sessões válidas e perfis com atividade nos últimos dois minutos. O painel usa dados de conta e sessão do SQLite. Os exercícios e o histórico de estudo pessoal continuam na área do aluno.
+
+Na demonstração publicada pelo túnel, o banco fica em `/app/data/estudyng.sqlite` no volume Docker `estudyng-demo_sqlite`. Para configurar uma conta de gerente nesse volume, execute `node deploy/setup-manager.mjs URL_HTTPS_DO_TUNEL` e abra `http://127.0.0.1:3011/` no mesmo computador. O formulário local fecha após criar a conta ou após uma hora. Use um endereço de e-mail diferente do da conta de aluno. No navegador, encerre a sessão de aluno antes de entrar como gerente ou use uma janela privada.
+
+Para desenvolver, execute `npm run server` e, em outro terminal, `npm run dev`. O Vite serve o frontend na porta 5173 e encaminha as chamadas da API para a porta 3000.
+
+## Edição Live Server
+
+Rode npm run build:live e abra dist-live/index.html com **Open with Live Server** no VS Code. Esta edição usa o material e o progresso local do navegador. Cadastros, contas, IA conectada e execução de Java pertencem à edição com servidor. No Live Server, você pode revisar o catálogo e os gabaritos, escrever no editor e entregar simulados com correção teórica e revisão manual do código. Use o mesmo host e a mesma porta para acessar o progresso legado já salvo nesse navegador.
+
+## Publicar em uma VPS
+
+Use uma VPS Linux dedicada com Docker Compose e um domínio ou subdomínio apontando para ela. O Caddy recebe conexões nas portas TCP 80 e 443 e obtém os certificados HTTPS. O processo do Estudyng escuta somente na rede interna do Compose. O volume sqlite mantém contas, sessões e migrações entre atualizações.
+
+Use o mesmo daemon Docker para o Compose e para os contêineres Java. Para um servidor público, use o Docker em [modo rootless](https://docs.docker.com/engine/security/rootless/) com cgroup v2, systemd e limites de CPU, memória e processos habilitados. Configure o host para permitir que esse daemon publique as portas 80 e 443. O socket montado no aplicativo permite que ele inicie os contêineres do executor. As submissões Java rodam em contêineres sem rede e sem acesso a esse socket.
+
+```sh
+cp .env.deploy.example .env.deploy
+docker pull eclipse-temurin:21-jdk
+docker compose --env-file .env.deploy up -d --build --wait
+```
+
+Após copiar o exemplo, edite .env.deploy antes de subir. Preencha ESTUDYNG_DOMAIN com o domínio real e ajuste ESTUDYNG_DOCKER_SOCKET para o socket do daemon. Em modo rootless, normalmente é /run/user/ID_DO_USUÁRIO/docker.sock e ESTUDYNG_DOCKER_SOCKET_GID fica em 0, o grupo do socket dentro do contêiner. A configuração usa apenas uma execução Java simultânea para reduzir o consumo em VPS pequenas. JAVA_MAX_CONCURRENT aceita 1 a 3.
+
+Abra o domínio pelo HTTPS e teste cadastro, login e uma execução curta de Java. Deixe OPENAI_API_KEY vazio para usar a biblioteca local. Faça backup do SQLite antes de atualizações e preserve os volumes sqlite e caddy_data. O primeiro deploy começa com o banco do volume. O arquivo SQLite e o progresso do navegador do ambiente local não são enviados ao servidor automaticamente.
+
+## Estudar
+
+- **Tutor de estudos.** Escolha um nível e peça uma explicação, questões ou um plano. O tutor recebe o histórico recente e os acertos da sessão para adaptar a próxima atividade. As sessões ficam salvas neste navegador.
+- **Conversa e fontes.** Use **Conversar com a IA** para tirar dúvidas e fazer perguntas de continuidade. Ative **Pesquisar fontes** e escreva o tema para incluir resultados da Wikipédia em português e referências acadêmicas do Crossref. Somente o tema digitado nesse campo é enviado às bases de busca. O histórico e os anexos não são enviados às bases. A busca precisa de internet e o chat local com Ollama pode ser usado com a busca desativada.
+- **Minijogos.** No início, abra **Minijogos** para responder a um desafio de várias matérias ou combinar conceitos e definições no jogo da memória. Se você acabou de gerar um quiz com o tutor, também pode jogar com essas questões.
+- **Tutor multidisciplinar.** Selecione a etapa de ensino, o nível de dificuldade e o objetivo. O modo para professores oferece uma lista para a turma e uma versão com gabarito comentado. Com a IA conectada, as listas podem incluir questões objetivas e discursivas.
+- **IA local gratuita.** No Windows, instale o Ollama e baixe o modelo com `ollama pull qwen3:4b-instruct-2507-q4_K_M`. Adicione `ESTUDYNG_OLLAMA_MODEL=qwen3:4b-instruct-2507-q4_K_M` ao `.env`, deixe o Ollama aberto e reinicie o servidor do Estudyng. A integração usa o serviço local do Ollama em `127.0.0.1:11434`. O rótulo **IA local · Ollama** indica essa configuração. A primeira atividade pode demorar enquanto o modelo é carregado.
+- **Material de referência.** Em uma sessão com IA, use **Adicionar material de referência** para colar até 6.000 caracteres de anotações, conteúdo programático ou texto da apostila. O tutor combina o material com a etapa de ensino e usa os erros recentes para orientar a revisão.
+- **Apostilas e editais em PDF.** Use **Anexar PDF** no tutor e escolha a matéria ou o capítulo. O navegador lê PDFs de até 20 MB e 200 páginas, reconhece texto em páginas digitalizadas (português e inglês) e envia ao servidor até seis trechos relevantes. A leitura de digitalizações é local, mostra a página em processamento e pode ser cancelada. O arquivo fica na memória da página enquanto a sessão está aberta. Reanexe ao recarregar a página ou trocar de sessão. Com Ollama, o processamento fica no computador que roda o Estudyng. Com a OpenAI configurada, os trechos seguem para o provedor. Confira números, fórmulas e gabaritos quando a digitalização estiver pouco nítida.
+- **IA opcional.** Configure `OPENAI_API_KEY` no ambiente do servidor ou no arquivo `.env` e reinicie o processo. `ESTUDYNG_MODEL` permite escolher o modelo, com `gpt-5-mini` como padrão. O servidor envia o pedido, o histórico recente e o desempenho da sessão à API. Sem a chave, a Biblioteca local oferece atividades prontas de Java, matemática, português, história e ciências.
+
+- **Trilhas.** 15 aulas em quatro módulos, com exemplos, leitura linha a linha, síntese e atividades relacionadas.
+- **Prática.** 60 exercícios, incluindo os dez enunciados do professor e o sistema de contas. A correção executa casos públicos e ocultos. Nos exercícios com contrato de classes, também usa reflexão e testes comportamentais em Java.
+- **IDE.** CodeMirror com abas, arquivos múltiplos, entrada padrão, seleção de classe principal, terminal e marcações do compilador. O nome do arquivo Java deve corresponder ao nome da classe pública.
+- **UML.** 15 diagramas com implementação validada pelo mesmo executor. O sentido inverso fornece código, espaço para registrar uma interpretação e um diagrama de referência para revisão manual.
+- **Simulados.** Cinco provas de 0 a 10, com cronômetro, histórico e distribuição de 10% teórico e 90% prático. O modo manuscrito libera a execução na entrega. A resposta discursiva usa uma rubrica de termos e a questão de correção usa um fragmento esperado.
+- **Programação no papel.** Editor vazio e avaliação ao entregar. Os erros voltam ao histórico e abastecem as sugestões do tutor.
+- **Revisão.** O Professor Virtual usa regras locais para explicar mensagens reais do compilador e resultados dos testes. As soluções são abertas sob demanda. A folha de consulta tem frente, verso, edição de blocos e impressão A4 em duas colunas.
+
+O navegador salva projetos, respostas, entregas, aulas concluídas e histórico em armazenamento local. Navegação anônima, limpeza dos dados do site e mudança de navegador ou de origem afetam o acesso ao progresso. O tempo de estudo conta intervalos com a página visível e em foco. O simulado é um ambiente individual de treino. O modo manuscrito controla as ferramentas na interface, sem fiscalização externa.
+
+## Arquitetura
+
+`src/` contém o frontend React/TypeScript, as aulas, a interface de exercícios e a persistência local. `server/catalog.mjs` mantém os exercícios, saídas esperadas e programas de verificação. A API autenticada do catálogo omite soluções e casos ocultos. `server/index.mjs` serve o build e recebe as requisições de compilação e correção. `server/auth.mjs` cuida do SQLite, dos hashes scrypt com sal individual, dos limites de tentativas e das sessões de 14 dias.
+
+Cada execução inicia um contêiner descartável com JDK 21. O arquivo de entrada é entregue ao contêiner sem montar diretórios do host. A execução usa usuário sem privilégios, rede desabilitada, raiz somente leitura, sistema temporário limitado, descarte de capabilities, limite de memória, CPU, processos, tempo e saída. O servidor limita envios e concorrência e retorna indisponibilidade quando o Docker falha. O serviço foi preparado para uso pessoal e deve ficar atrás da prévia autenticada ou em um ambiente local privado.
+
+## Verificar
+
+```sh
+npm run build
+npm run build:live
+npm test
+```
+
+A suíte valida cadastro, e-mail duplicado, limite de tentativas, sessão após reconexão ao banco, expiração, logout e proteção de rotas. Também cobre o tutor, a execução de Java e os casos das 60 soluções de referência. A execução completa inclui várias inicializações de contêiner e pode levar alguns minutos.

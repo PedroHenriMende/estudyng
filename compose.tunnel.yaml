@@ -1,0 +1,23 @@
+name: estudyng-demo
+
+services:
+  app:
+    extends:
+      file: compose.yaml
+      service: app
+    environment:
+      ESTUDYNG_TRUST_PROXY: "0"
+      JAVA_MAX_CONCURRENT: "1"
+      OPENAI_API_KEY: ""
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    depends_on:
+      app:
+        condition: service_healthy
+    command: ["tunnel", "--no-autoupdate", "--protocol", "http2", "--url", "http://app:3000"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+
+volumes:
+  sqlite:

@@ -1,0 +1,9 @@
+{$ESTUDYNG_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 512KB
+	}
+	reverse_proxy app:3000 {
+		header_up X-Estudyng-Client-IP {remote_host}
+	}
+}

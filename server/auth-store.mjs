@@ -1,0 +1,169 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+
+const defaultPath = fileURLToPath(new URL('../data/estudyng.sqlite', import.meta.url));
+
+function statements(prepare) {
+    const findUser = prepare('SELECT id, name, email, role, password_salt, password_hash FROM users WHERE email=?');
+    const addUser = prepare('INSERT INTO users (id, name, email, password_salt, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id, name, email, role');
+    const addSession = prepare('INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at) VALUES (?, ?, ?, ?)');
+    const removeSession = prepare('DELETE FROM sessions WHERE token_hash=?');
+    const removeExpired = prepare('DELETE FROM sessions WHERE expires_at<=?');
+    const findSession = prepare('SELECT u.id, u.name, u.email, u.role, s.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?');
+    const touchSession = prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>? AND last_seen_at<=?');
+    const expireAttempts = prepare('DELETE FROM auth_attempts WHERE expires_at<=?');
+    const hit = prepare('INSERT INTO auth_attempts VALUES (?, 1, ?) ON CONFLICT(bucket) DO UPDATE SET hits=auth_attempts.hits+1 WHERE auth_attempts.hits<? RETURNING hits');
+    const resetAttempts = prepare('DELETE FROM auth_attempts WHERE bucket=?');
+    const accountStats = prepare(
+        `SELECT count(*) AS "totalAccounts", count(*) FILTER (WHERE role='student') AS students,` +
+        ' (SELECT count(DISTINCT user_id) FROM sessions WHERE expires_at>? AND last_seen_at>=?) AS "onlineAccounts",' +
+        ' (SELECT count(*) FROM sessions WHERE expires_at>?) AS "activeSessions" FROM users'
+    );
+    const accountPage = prepare(
+        'SELECT u.id, u.name, u.email, u.role, u.created_at AS "createdAt", count(s.token_hash) AS sessions,' +
+        ' max(s.last_seen_at) AS "lastSeenAt" FROM users u LEFT JOIN sessions s ON s.user_id=u.id AND s.expires_at>?' +
+        ' GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?'
+    );
+    return { findUser, addUser, addSession, removeSession, removeExpired, findSession, touchSession, expireAttempts, hit, resetAttempts, accountStats, accountPage };
+}
+
+export function sqliteAuthStore(databasePath = defaultPath) {
+    if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true });
+    const db = new DatabaseSync(databasePath);
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; BEGIN IMMEDIATE');
+    try {
+        const { user_version: version } = db.prepare('PRAGMA user_version').get();
+        if (version === 0) db.exec(
+            'CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_salt BLOB NOT NULL, password_hash BLOB NOT NULL, created_at INTEGER NOT NULL);' +
+            'CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);' +
+            'CREATE INDEX sessions_expiration ON sessions(expires_at);' +
+            'CREATE TABLE auth_attempts (bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires_at INTEGER NOT NULL);' +
+            'CREATE INDEX auth_attempts_expiration ON auth_attempts(expires_at); PRAGMA user_version=1'
+        );
+        if (version <= 1) db.exec(
+            "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','manager'));" +
+            'ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0;' +
+            'CREATE INDEX sessions_user ON sessions(user_id); PRAGMA user_version=2'
+        );
+        else if (version !== 2) throw new Error('Versão do banco do Estudyng incompatível.');
+        db.exec('COMMIT');
+    } catch (error) {
+        db.exec('ROLLBACK');
+        db.close();
+        throw error;
+    }
+
+    const store = statements(sql => db.prepare(sql));
+    function transaction(action) {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            const result = action();
+            db.exec('COMMIT');
+            return result;
+        } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+    }
+    function saveSession(userId, session) {
+        store.removeExpired.run(session.now);
+        store.addSession.run(session.digest, userId, session.expiresAt, session.now);
+        if (session.previousDigest) store.removeSession.run(session.previousDigest);
+    }
+    return {
+        ...store,
+        addAccount(fields, session) {
+            return transaction(() => {
+                const user = store.addUser.get(...fields);
+                if (user && session) saveSession(user.id, session);
+                return user;
+            });
+        },
+        replaceSession(userId, session) {
+            return transaction(() => saveSession(userId, session));
+        },
+        close: () => db.close()
+    };
+}
+
+const postgresSchema = `
+    CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
+        password_salt BYTEA NOT NULL, password_hash BYTEA NOT NULL, created_at BIGINT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student','manager'))
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at BIGINT NOT NULL, last_seen_at BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS sessions_expiration ON sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+    CREATE TABLE IF NOT EXISTS auth_attempts (
+        bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires_at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS auth_attempts_expiration ON auth_attempts(expires_at);
+`;
+
+function postgresStatements(client) {
+    return statements(sql => {
+        let parameter = 0;
+        const query = sql.replace(/\?/g, () => '$' + ++parameter);
+        return {
+            run: (...values) => client.query(query, values),
+            get: async (...values) => (await client.query(query, values)).rows[0],
+            all: async (...values) => (await client.query(query, values)).rows
+        };
+    });
+}
+
+export async function postgresAuthStore(connectionString) {
+    const { Pool } = await import('pg');
+    const url = new URL(connectionString);
+    if (url.hostname.endsWith('.neon.tech')) url.searchParams.set('sslmode','verify-full');
+    const pool = new Pool({ connectionString:url.href, max:3, connectionTimeoutMillis:10000, statement_timeout:10000 });
+    pool.on('error', error => console.error('Conexão Postgres interrompida:',error.code ?? 'erro de conexão'));
+    async function transaction(action) {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const value = await action(client);
+            await client.query('COMMIT');
+            return value;
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    try {
+        await transaction(async client => {
+            await client.query('SELECT pg_advisory_xact_lock(719230166)');
+            await client.query(postgresSchema);
+        });
+    } catch (error) {
+        await pool.end();
+        throw error;
+    }
+
+    async function saveSession(store, userId, session) {
+        await store.removeExpired.run(session.now);
+        await store.addSession.run(session.digest, userId, session.expiresAt, session.now);
+        if (session.previousDigest) await store.removeSession.run(session.previousDigest);
+    }
+
+    return {
+        ...postgresStatements(pool),
+        addAccount: (fields, session) => transaction(async client => {
+            const store = postgresStatements(client);
+            const user = await store.addUser.get(...fields);
+            if (user && session) await saveSession(store,user.id,session);
+            return user;
+        }),
+        replaceSession: (userId, session) => transaction(client => saveSession(postgresStatements(client),userId,session)),
+        close: () => pool.end()
+    };
+}

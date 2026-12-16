@@ -1,0 +1,429 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ArrowDown, ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Gamepad2, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles } from 'lucide-react';
+import { api, completed, daysToExam, useStored } from './state';
+import type { Progress } from './state';
+import type { StudyMessage, StudyMode, StudyQuestion, StudyReply, StudyStage } from './study-types';
+import type { StudyPdf } from './study-pdf';
+import { StudyGames } from './study-games';
+import './study.css';
+
+const modes = [
+  { id: 'chat', label: 'Conversar com a IA', icon: MessageCircle },
+  { id: 'explain', label: 'Explicar', icon: BookOpen },
+  { id: 'quiz', label: 'Treinar para prova', icon: CircleHelp },
+  { id: 'plan', label: 'Montar plano', icon: CalendarDays },
+  { id: 'worksheet', label: 'Criar lista para turma', icon: ClipboardList }
+] as const;
+
+const stages = {
+  general: 'Formação livre',
+  fundamental: 'Ensino fundamental',
+  medio: 'Ensino médio',
+  superior: 'Ensino superior'
+} satisfies Record<StudyStage, string>;
+
+const examples = {
+  general: ['Me explique frações com um exemplo.', 'Quero praticar fotossíntese com perguntas comentadas.', 'Tenho 30 minutos para revisar estatística.', 'Crie exercícios de interpretação de texto com dificuldade progressiva.'],
+  fundamental: ['Explique frações para o 6º ano com um exemplo do cotidiano.', 'Gere questões de interpretação de texto para o 8º ano.', 'Tenho 30 minutos para revisar frações antes da prova.', 'Crie uma lista de frações para minha turma do 6º ano.'],
+  medio: ['Como encontro as raízes de uma função quadrática?', 'Gere questões sobre Revolução Industrial para o ensino médio.', 'Tenho 30 minutos para revisar função quadrática.', 'Prepare exercícios de função quadrática para o 1º ano.'],
+  superior: ['Explique derivadas com um exemplo resolvido.', 'Gere exercícios de estatística descritiva para minha prova.', 'Tenho 30 minutos para revisar derivadas.', 'Crie uma lista de derivadas para minha turma de Cálculo I.']
+} satisfies Record<StudyStage, string[]>;
+
+const subjects = [
+  ['Matemática','Explique porcentagens com um exemplo do cotidiano.'],
+  ['Ciências','Como a fotossíntese ajuda uma planta a crescer?'],
+  ['Português','Me ajude a distinguir informação explícita e inferência em um texto.'],
+  ['História','Quais foram as principais mudanças da Revolução Industrial?'],
+  ['Geografia','Como funcionam os fusos horários no Brasil?'],
+  ['Inglês','Me ensine a usar o simple past com frases curtas.']
+];
+
+type Session = { id: string; title: string; mode: StudyMode; stage?: StudyStage; reference?: string; messages: StudyMessage[] };
+type Level = 'iniciante' | 'intermediário' | 'avançado';
+
+function score(messages: StudyMessage[]) {
+  let correct = 0;
+  let total = 0;
+  const missed: string[] = [];
+  messages.forEach(message => message.questions?.forEach((question, index) => {
+    const answer = message.answers?.[index];
+    if (answer === undefined) return;
+    total++;
+    if (answer === question.correct) correct++;
+    else missed.push(question.prompt);
+  }));
+  return { correct, total, missed:missed.slice(-3).reverse() };
+}
+
+function Worksheet({text,questions}: {text:string;questions:StudyQuestion[]}) {
+  function answerKey(question:StudyQuestion) {
+    return question.options.length ? question.options[question.correct] + ' — ' + question.feedback : question.feedback;
+  }
+
+  function download(includeAnswers:boolean) {
+    const activity = questions.map((question,index)=>[
+      (index+1) + '. ' + question.prompt,
+      ...question.options.map((option,index)=>String.fromCharCode(65+index) + ') ' + option)
+    ].join('\n')).join('\n\n');
+    const key = questions.map((question,index)=>(index+1) + '. ' + answerKey(question)).join('\n');
+    const contents = text + '\n\n' + activity + (includeAnswers ? '\n\nGABARITO COMENTADO\n\n' + key : '');
+    const url=URL.createObjectURL(new Blob([contents],{type:'text/plain;charset=utf-8'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=includeAnswers?'estudyng-lista-com-gabarito.txt':'estudyng-lista-da-turma.txt';
+    link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+
+  return <div className="study-worksheet">
+    <ol className="worksheet-questions">{questions.map((question,index)=><li key={index}>
+      <strong>{question.prompt}</strong>
+      {question.options.length>0&&<ol type="A">{question.options.map((option,index)=><li key={index}>{option}</li>)}</ol>}
+    </li>)}</ol>
+    <details>
+      <summary>Ver gabarito comentado</summary>
+      <ol>{questions.map((question,index)=><li key={index}>{answerKey(question)}</li>)}</ol>
+    </details>
+    <div className="inline wrap">
+      <button className="btn tiny" type="button" onClick={()=>download(false)}><Download size={14}/> Baixar lista da turma</button>
+      <button className="btn tiny" type="button" onClick={()=>download(true)}><Download size={14}/> Baixar com gabarito</button>
+    </div>
+  </div>;
+}
+
+export function StudyStudio({ progress }: {progress: Progress}) {
+  const [sessions, setSessions] = useStored<Session[]>('estudyng.sessions.v1', []);
+  const [level, setLevel] = useStored<Level>('estudyng.level.v1', 'iniciante');
+  const [stage, setStage] = useState<StudyStage>('general');
+  const [quantity, setQuantity] = useState(5);
+  const [source, setSource] = useState<StudyReply['source']>();
+  const [localAvailable, setLocalAvailable] = useState<boolean>();
+  const [active, setActive] = useState<string>();
+  const [mode, setMode] = useState<StudyMode>('chat');
+  const [prompt, setPrompt] = useState('');
+  const [reference, setReference] = useState('');
+  const [showResearch, setShowResearch] = useState(false);
+  const [searchTopic, setSearchTopic] = useState('');
+  const [pdf, setPdf] = useState<StudyPdf>();
+  const [pdfProgress, setPdfProgress] = useState('');
+  const [pdfError, setPdfError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const busy = useRef(false);
+  const pdfRead = useRef<AbortController>(null);
+  const studio = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const conversation = useRef<HTMLDivElement>(null);
+  const session = sessions.find(item => item.id === active);
+  const messages = session?.messages ?? [];
+  const tutorQuestions = [...messages].reverse().find(message => message.role==='assistant' && message.presentation!=='worksheet' && message.questions?.length)?.questions ?? [];
+  const performance = score(messages);
+  const days = daysToExam();
+  const javaDone = completed(progress).size;
+  const canAttach = Boolean(source && source !== 'library');
+  const readingPdf = Boolean(pdfProgress);
+
+  useEffect(() => {
+    let current = true;
+    api<{ source: StudyReply['source']; available?:boolean }>('study/status')
+      .then(result => {
+        if (current) {
+          setSource(result.source);
+          setLocalAvailable(result.available);
+        }
+      })
+      .catch(() => {});
+    return () => { current = false; };
+  }, []);
+
+  useEffect(() => () => { pdfRead.current?.abort(); }, []);
+
+  useEffect(() => {
+    const root = studio.current;
+    if (!root || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const sections = root.querySelectorAll('[data-study-reveal]');
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('study-in-view');
+        observer.unobserve(entry.target);
+      });
+    }, {rootMargin:'0px 0px 12% 0px',threshold:.08});
+    root.classList.add('study-reveals');
+    sections.forEach(section => observer.observe(section));
+    return () => { observer.disconnect(); root.classList.remove('study-reveals'); };
+  }, []);
+
+  function focusComposer() {
+    input.current?.focus({ preventScroll: true });
+    input.current?.scrollIntoView({ block: 'center', behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth' });
+  }
+
+  function startSession(session?: Session) {
+    setActive(session?.id);
+    setMode(session?.mode ?? 'chat');
+    setStage(session?.stage ?? 'general');
+    setReference(session?.reference ?? '');
+    setPdf(undefined);
+    setPdfError('');
+    setShowResearch(false);
+    setSearchTopic('');
+    setPrompt('');
+    setError('');
+    if (session) conversation.current?.scrollIntoView({ block: 'start' });
+    else focusComposer();
+  }
+
+  function choosePrompt(next: StudyMode, index:number) {
+    setMode(next);
+    setPrompt(examples[stage][index]);
+    focusComposer();
+  }
+
+  function jumpToSection(id: string) {
+    const section = document.getElementById(id);
+    section?.focus({preventScroll:true});
+    section?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }
+
+  async function attachPdf(file: File) {
+    const controller = new AbortController();
+    pdfRead.current = controller;
+    setPdfProgress('Lendo o PDF…');
+    setPdfError('');
+    try {
+      const { readStudyPdf } = await import('./study-pdf');
+      const document = await readStudyPdf(file, controller.signal, (page, total) => {
+        setPdfProgress('Reconhecendo texto da página ' + page + ' de ' + total + '…');
+      });
+      if (!controller.signal.aborted) setPdf(document);
+    } catch (reason) {
+      if (!controller.signal.aborted) setPdfError(reason instanceof Error ? reason.message : 'Não foi possível abrir o PDF.');
+    } finally {
+      pdfRead.current = null;
+      setPdfProgress('');
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = prompt.trim() || (pdf ? 'Use o PDF anexado como base para a atividade.' : '');
+    if (!text || busy.current || readingPdf) return;
+    busy.current = true;
+    setPending(true);
+    setError('');
+    const nextMessages: StudyMessage[] = [...messages, { role: 'user', text }];
+    const id = session?.id ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(36)).join('-');
+    const next = { id, title: session?.title ?? text.slice(0, 80), mode, stage, reference };
+    try {
+      const document = pdf ? (await import('./study-pdf')).pdfContext(pdf, text, session?.title) : undefined;
+      const reply = await api<StudyReply>('study', {
+        mode,
+        messages: nextMessages.slice(-9).map(message => ({ role: message.role, content: message.text.slice(0, 6000) })),
+        context: { level, stage, quantity, reference, document, research:showResearch ? searchTopic.trim() : undefined, ...performance }
+      });
+      setSource(reply.source);
+      if (reply.source === 'local-ai') setLocalAvailable(true);
+      const assistant: StudyMessage = {
+        role: 'assistant', text: reply.text, questions: reply.questions,
+        presentation: mode==='worksheet'?'worksheet':undefined,
+        research:reply.research
+      };
+      setSessions(previous => [
+        { ...next, messages: [...nextMessages, assistant].slice(-40) },
+        ...previous.filter(item => item.id !== next.id)
+      ].slice(0, 18));
+      setActive(next.id);
+      setPrompt('');
+      setSearchTopic('');
+      requestAnimationFrame(() => conversation.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Tente enviar sua pergunta novamente.');
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  function answer(messageIndex: number, questionIndex: number, optionIndex: number) {
+    setSessions(previous => previous.map(item => item.id !== active ? item : {
+      ...item,
+      messages: item.messages.map((message, index) => index !== messageIndex || message.answers?.[questionIndex] !== undefined
+        ? message : { ...message, answers: { ...message.answers, [questionIndex]: optionIndex } })
+    }));
+  }
+
+  return <div className="studio" ref={studio}>
+    <section className="studio-hero" aria-labelledby="studio-title">
+      <div className="studio-hero-copy">
+        <h1 id="studio-title"><span>Aprenda no</span><span>seu ritmo<b>.</b></span></h1>
+        <p>Tire dúvidas de qualquer matéria, pratique para provas e prepare atividades para sua turma.</p>
+        <div className="studio-hero-actions">
+          <button className="studio-start" type="button" onClick={focusComposer}>Começar a estudar <ArrowDown size={17}/></button>
+        </div>
+      </div>
+      <div className="studio-hero-art" aria-hidden="true"/>
+    </section>
+
+    <nav className="study-jumps" aria-label="Atalhos de estudo">
+      <button type="button" onClick={focusComposer}><MessageCircle size={16}/> Tutor</button>
+      <button type="button" onClick={() => jumpToSection('materias')}><BookOpen size={16}/> Matérias</button>
+      <button type="button" onClick={() => jumpToSection('minijogos')}><Gamepad2 size={16}/> Minijogos</button>
+    </nav>
+
+    <div className="studio-workspace">
+      <section className="study-main" aria-labelledby="study-title">
+        <div className="studio-section-heading">
+          <div><span className="studio-icon tutor-icon"><Sparkles size={20}/></span><h2 id="study-title">Seu tutor de estudos</h2></div>
+          {source && <span className="studio-status"><i/>{source==='local-ai'?'IA local · Ollama':source==='groq'?'IA na nuvem · Groq':source==='ai'?'IA conectada':'Biblioteca local'}</span>}
+        </div>
+
+        <div ref={conversation} className="study-conversation" aria-live="polite" aria-busy={pending}>
+          {messages.map((message, messageIndex) => <article className={'study-message ' + message.role} key={messageIndex}>
+            <span className="study-speaker">{message.role === 'user' ? 'Você' : 'Estudyng'}</span>
+            <p>{message.text}</p>
+            {message.research && <div className="study-sources">
+              {message.research.results.length > 0 ? <>
+                <strong>Fontes encontradas</strong>
+                <ol>{message.research.results.map((result,index) => <li key={result.url+index}>
+                  <a href={result.url} target="_blank" rel="noopener noreferrer">{result.title} <ExternalLink size={13} aria-hidden="true"/></a>
+                  <span>{result.provider}{result.excerpt && ' · ' + result.excerpt}</span>
+                </li>)}</ol>
+              </> : <p>{message.research.incomplete ? 'A busca externa ficou indisponível.' : 'Nenhuma fonte encontrada para esse tema.'}</p>}
+              {message.research.incomplete && message.research.results.length > 0 && <p>Uma das bases de pesquisa ficou indisponível.</p>}
+            </div>}
+            {message.presentation==='worksheet' && !!message.questions?.length
+              ? <Worksheet text={message.text} questions={message.questions}/>
+              : message.questions?.map((question, questionIndex) => {
+              const selected = message.answers?.[questionIndex];
+              const answered = selected !== undefined;
+              return <fieldset className="study-question" key={questionIndex}>
+                <legend>{question.prompt}</legend>
+                {question.options.map((option, optionIndex) => <button type="button"
+                  key={optionIndex} disabled={answered || pending}
+                  className={answered && optionIndex === question.correct ? 'correct' : answered && optionIndex === selected ? 'incorrect' : ''}
+                  onClick={() => answer(messageIndex, questionIndex, optionIndex)}>
+                  <span>{String.fromCharCode(65 + optionIndex)}</span>{option}
+                </button>)}
+                {answered && <p className="study-feedback"><strong>{selected === question.correct ? 'Correto!' : 'Vale revisar.'}</strong> {question.feedback}</p>}
+              </fieldset>;
+            })}
+          </article>)}
+        </div>
+
+        <form className="study-composer" onSubmit={submit}>
+          <div className="study-modes" role="group" aria-label="Tipo de estudo">
+            {modes.map(option => <button key={option.id} type="button" aria-pressed={mode === option.id}
+              disabled={pending} onClick={() => setMode(option.id)}><option.icon size={16}/>{option.label}</button>)}
+          </div>
+          <textarea ref={input} aria-label="Seu objetivo de estudo" value={prompt} onChange={event => setPrompt(event.target.value)}
+            onKeyDown={event => {
+              if (mode==='chat' && event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder={mode==='worksheet'?'Informe a disciplina, a série e o tema da lista…':mode==='chat'?'Envie uma dúvida ou continue a conversa…':'Qual matéria ou tema você quer estudar?'}
+            maxLength={1200} disabled={pending} />
+          {canAttach && <div className="study-pdf">
+            {pdf && source==='groq' && <span>Os trechos usados na atividade serão enviados à Groq.</span>}
+            {pdf && <span className="study-pdf-file" title={pdf.name}>
+              {pdf.name} · {pdf.pageCount} {pdf.pageCount === 1 ? 'página' : 'páginas'}
+              {pdf.ocrPages > 0 && ' · OCR em ' + pdf.ocrPages + (pdf.ocrPages === 1 ? ' página' : ' páginas')}
+            </span>}
+            <div className="study-pdf-actions">
+              <label className="study-pdf-picker">
+                <input type="file" accept="application/pdf,.pdf" aria-label={pdf ? 'Trocar PDF' : 'Anexar PDF'}
+                  disabled={pending || readingPdf} onChange={event => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (file) void attachPdf(file);
+                  }}/>
+                <Paperclip size={16} aria-hidden="true"/>{pdf ? 'Trocar PDF' : 'Anexar PDF'}
+              </label>
+              {pdf && <button type="button" className="btn tiny" disabled={pending || readingPdf}
+                onClick={() => { setPdf(undefined); setPdfError(''); }}>Remover</button>}
+              {readingPdf && <button type="button" className="btn tiny" onClick={() => {
+                pdfRead.current?.abort();
+                setPdfProgress('Cancelando a leitura…');
+              }}>Cancelar leitura</button>}
+            </div>
+            {readingPdf && <span role="status">{pdfProgress}</span>}
+            {pdfError && <span className="study-error" role="alert">{pdfError}</span>}
+          </div>}
+          {canAttach && <details className="study-reference" key={session?.id ?? 'new'}>
+            <summary>{reference?'Material de referência incluído':'Adicionar material de referência'}</summary>
+            <textarea aria-label="Material de referência" value={reference}
+              onChange={event=>setReference(event.target.value)} disabled={pending} maxLength={6000}
+              placeholder="Cole o conteúdo da prova, suas anotações ou um trecho da apostila."/>
+          </details>}
+          {canAttach && <div className="study-web-search">
+            <button type="button" className="btn tiny" aria-expanded={showResearch} aria-controls="study-search-field"
+              disabled={pending} onClick={() => setShowResearch(value => !value)}><Globe2 size={15} aria-hidden="true"/> Pesquisar fontes</button>
+            <div id="study-search-field" hidden={!showResearch}>
+              <label htmlFor="study-search-topic">Tema para pesquisa na Wikipédia e no Crossref</label>
+              <input id="study-search-topic" type="search" value={searchTopic} maxLength={160}
+                placeholder="Ex.: fotossíntese" disabled={pending} onChange={event => setSearchTopic(event.target.value)} />
+            </div>
+          </div>}
+          <div className="study-composer-bottom">
+            <div className="study-settings">
+              <label className="study-level">Etapa <select value={stage} disabled={pending} onChange={event=>setStage(event.target.value as StudyStage)}>
+                {Object.entries(stages).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+              </select></label>
+              <label className="study-level">Dificuldade <select value={level} disabled={pending} onChange={event => setLevel(event.target.value as Level)}>
+                <option value="iniciante">Iniciante</option><option value="intermediário">Intermediária</option><option value="avançado">Avançada</option>
+              </select></label>
+              {mode==='worksheet'&&source&&source!=='library'&&<label className="study-level">Questões <select value={quantity} disabled={pending} onChange={event=>setQuantity(Number(event.target.value))}>
+                {[3,5,8,10].map(count=><option key={count} value={count}>{count}</option>)}
+              </select></label>}
+            </div>
+            <button className="study-send" type="submit" disabled={pending || readingPdf || (!prompt.trim() && !pdf)} aria-label="Enviar objetivo">
+              {pending ? <Clock3 size={20} className="spin"/> : <ArrowUp size={20}/>}
+            </button>
+          </div>
+        </form>
+        {pending && <p className="study-note" role="status">{showResearch && searchTopic.trim() ? 'Pesquisando fontes e preparando a resposta…' : mode==='chat' ? 'O tutor está respondendo…' : 'Preparando sua atividade…'}</p>}
+        {error && <p className="study-note study-error" role="alert">{error}</p>}
+        {source==='local-ai'&&localAvailable===false&&<p className="study-note">Abra o Ollama com o modelo configurado para começar.</p>}
+        {source === 'library' && <p className="study-note">A biblioteca local tem atividades prontas de matemática, português, história, ciências e Java. A IA conectada gera conteúdo para outros temas.</p>}
+        {performance.total > 0 && <p className="study-note"><CircleCheck size={15}/> {performance.correct} de {performance.total} questões corretas nesta sessão</p>}
+        {!session && <div className="study-suggestions" aria-label="Sugestões para começar">
+          {modes.slice(1).map((option, index) => <button key={option.id} type="button" disabled={pending} onClick={() => choosePrompt(option.id,index)}>
+            <option.icon size={16}/>{['Exemplo de explicação', 'Exemplo para prova', 'Revisar em 30 min', 'Exemplo de lista'][index]}<ChevronRight size={14}/>
+          </button>)}
+        </div>}
+      </section>
+
+      <aside className="studio-aside">
+        <section className="studio-sessions studio-subjects" id="materias" tabIndex={-1} aria-labelledby="subjects-title" data-study-reveal>
+          <h2 id="subjects-title"><BookOpen size={17}/> Explorar matérias</h2>
+          <div className="studio-subject-list">
+            {subjects.map(([label,question])=><button type="button" key={label} disabled={pending} onClick={()=>{
+              setMode('chat');setPrompt(question);focusComposer();
+            }}>{label}<ChevronRight size={13}/></button>)}
+          </div>
+        </section>
+        <section className="studio-java" data-study-reveal>
+          <span><CalendarDays size={15}/> {days > 0 ? 'Prova em ' + days + (days === 1 ? ' dia' : ' dias') : 'Trilha de programação'}</span>
+          <h2>Backend<br/>Java</h2>
+          <p>{javaDone} de 60 exercícios concluídos</p>
+          <div className="studio-progress" role="progressbar" aria-label="Exercícios de Java concluídos" aria-valuemin={0} aria-valuemax={60} aria-valuenow={Math.min(javaDone, 60)}>
+            <i style={{width: Math.min(javaDone / 60 * 100, 100) + '%'}}/>
+          </div>
+          <a href="#/java">Preparação para a prova <ArrowRight size={16}/></a>
+        </section>
+        <section className="studio-sessions" data-study-reveal>
+          <div><h2><Layers3 size={17}/> Sessões</h2><button type="button" title="Nova sessão" aria-label="Nova sessão" disabled={pending || readingPdf} onClick={() => startSession()}><Plus size={19}/></button></div>
+          {sessions.length ? <ul>{sessions.map(item => <li key={item.id}>
+            <button type="button" disabled={pending || readingPdf} aria-current={active === item.id ? 'true' : undefined} onClick={() => startSession(item)}>
+              {item.title}<ChevronRight size={15}/>
+            </button>
+          </li>)}</ul> : <p>Suas sessões ficam salvas neste navegador.</p>}
+        </section>
+      </aside>
+    </div>
+    <StudyGames tutorQuestions={tutorQuestions}/>
+  </div>;
+}

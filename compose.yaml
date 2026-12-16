@@ -1,0 +1,51 @@
+services:
+  app:
+    build:
+      context: .
+    init: true
+    restart: unless-stopped
+    environment:
+      ESTUDYNG_HOST: 0.0.0.0
+      ESTUDYNG_HTTPS: "1"
+      ESTUDYNG_TRUST_PROXY: "1"
+      JAVALAB_DOCKER_HOST: unix:///var/run/docker.sock
+      JAVA_MAX_CONCURRENT: "${JAVA_MAX_CONCURRENT:-1}"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ESTUDYNG_MODEL: ${ESTUDYNG_MODEL:-gpt-5-mini}
+    group_add:
+      - "${ESTUDYNG_DOCKER_SOCKET_GID:-0}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - sqlite:/app/data
+      - type: bind
+        source: ${ESTUDYNG_DOCKER_SOCKET:?Informe o caminho do socket Docker}
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/auth/session').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      ESTUDYNG_DOMAIN: ${ESTUDYNG_DOMAIN:?Informe o domínio do Estudyng}
+    ports:
+      - "${ESTUDYNG_BIND_IP:-0.0.0.0}:${ESTUDYNG_HTTP_PORT:-80}:80"
+      - "${ESTUDYNG_BIND_IP:-0.0.0.0}:${ESTUDYNG_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  sqlite:
+  caddy_data:
+  caddy_config:

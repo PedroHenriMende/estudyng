@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: estudyng
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 24.24.0
+      - key: ESTUDYNG_HOST
+        value: 0.0.0.0
+      - key: ESTUDYNG_HTTPS
+        value: "1"
+      - key: ESTUDYNG_CLOUD
+        value: "1"
+      - key: ESTUDYNG_JAVA_DISABLED
+        value: "1"
+      - key: ESTUDYNG_GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

@@ -1,0 +1,230 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../server/index.mjs';
+import { localReply, studyReply } from '../server/study.mjs';
+import { findStudySources } from '../server/study-sources.mjs';
+
+const request = (mode, content) => ({ mode, messages: [{ role: 'user', content }] });
+
+test('biblioteca local oferece correção, plano e continuidade do tema', async t => {
+    const original = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    t.after(() => {
+        if (original !== undefined) process.env.OPENAI_API_KEY = original;
+    });
+    const app = createApp({databasePath:':memory:'});
+    await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+    t.after(() => app.close());
+    const base = 'http://127.0.0.1:' + app.address().port;
+    const registration = await fetch(base+'/api/auth/register',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({name:'Estudante',email:'tutor@example.com',password:'teste-tutor-1',confirmation:'teste-tutor-1'})});
+    assert.equal(registration.status,201);
+    const cookie=registration.headers.get('set-cookie').split(';')[0];
+    const url = base+'/api/study';
+    assert.deepEqual(await (await fetch(url + '/status',{headers:{cookie}})).json(), { source: 'library' });
+    const send = body => fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(body)
+    });
+    const quizResponse = await send(request('quiz', 'Herança em Java'));
+    assert.equal(quizResponse.status, 200);
+    const quiz = await quizResponse.json();
+    assert.equal(quiz.source, 'library');
+    assert.equal(quiz.questions.length, 2);
+    assert.equal(quiz.questions[0].options[quiz.questions[0].correct], 'A de Circulo');
+    const planResponse = await send({
+        mode: 'plan', messages: [
+            { role: 'user', content: 'Herança em Java' }, { role: 'assistant', content: quiz.text },
+            { role: 'user', content: 'Tenho 20 minutos' }
+        ]
+    });
+    assert.match((await planResponse.json()).text, /20 minutos.*herança/);
+    assert.equal((await send(request('quiz', ' '))).status, 400);
+    assert.equal((await send(request('unknown', 'Java'))).status, 400);
+});
+
+test('provedor recebe contexto adaptativo e devolve perguntas estruturadas', async t => {
+    const original = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'mock-for-test';
+    t.after(() => {
+        if (original === undefined) delete process.env.OPENAI_API_KEY;
+        else process.env.OPENAI_API_KEY = original;
+    });
+    const questions = [{ prompt: 'Quanto é 1/2 de 30?', options: ['15', '20'], correct: 0, feedback: 'Divida por dois.' }];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        assert.equal(url, 'https://api.openai.com/v1/responses');
+        const body = JSON.parse(init.body);
+        assert.equal(body.store, false);
+        assert.match(body.instructions, /intermediário.*1 de 3/);
+        assert.equal(body.input[0].content, 'Frações');
+        assert.equal(body.text.format.type, 'json_schema');
+        return Response.json({
+            output: [{ type: 'message', content: [
+                { type: 'output_text', text: JSON.stringify({ text: 'Pratique frações.', questions }) }
+            ] }]
+        });
+    });
+    const result = await studyReply({
+        ...request('quiz', 'Frações'), context: { level: 'intermediário', correct: 1, total: 3 }
+    });
+    assert.deepEqual(result, { source: 'ai', text: 'Pratique frações.', questions });
+});
+
+test('biblioteca oferece atividades escolares e universitárias sem misturar matérias', () => {
+    for (const [prompt, expected] of [
+        ['Frações para o 6º ano', /frações/i],
+        ['Função quadrática para o ensino médio', /função quadrática/i],
+        ['Derivadas para Cálculo I', /derivadas/i],
+        ['Herança genética', /genética/i]
+    ]) {
+        const result = localReply('worksheet', request('worksheet', prompt).messages);
+        assert.match(result.text, expected);
+        assert.equal(result.questions.length, 2);
+        assert.ok(result.questions.every(question => question.options[question.correct] && question.feedback));
+    }
+    const context = [...request('quiz', 'Herança em Java').messages, { role:'user', content:'Explique orbitais moleculares' }];
+    assert.equal(localReply('quiz', context).questions.length, 0);
+});
+
+test('lista de professor aceita questões discursivas e envia a etapa da turma', async t => {
+    const original = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'mock-for-test';
+    t.after(() => {
+        if (original === undefined) delete process.env.OPENAI_API_KEY;
+        else process.env.OPENAI_API_KEY = original;
+    });
+    const questions = [
+        { prompt:'Quanto é 1/2 de 20?', options:['10','20'], correct:0, feedback:'Divida 20 por dois.' },
+        { prompt:'Explique como comparar 3/4 e 2/3.', options:[], correct:-1, feedback:'Use o denominador 12 e compare 9/12 com 8/12.' },
+        { prompt:'Desenhe uma representação de 1/4.', options:[], correct:-1, feedback:'Divida um inteiro em quatro partes iguais e marque uma.' }
+    ];
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+        const body = JSON.parse(init.body);
+        assert.match(body.instructions, /Ensino fundamental brasileiro/);
+        assert.match(body.instructions, /exatamente 3 questões/);
+        return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({text:'Lista de frações',questions})}]}]});
+    });
+    const result = await studyReply({...request('worksheet', 'Frações para o 6º ano'),context:{stage:'fundamental',quantity:3}});
+    assert.deepEqual(result, {text:'Lista de frações',questions,source:'ai'});
+});
+
+test('Ollama recebe o material da turma e as dificuldades recentes no contexto', async t => {
+    const original = process.env.ESTUDYNG_OLLAMA_MODEL;
+    process.env.ESTUDYNG_OLLAMA_MODEL = 'qwen3:4b';
+    t.after(() => {
+        if (original === undefined) delete process.env.ESTUDYNG_OLLAMA_MODEL;
+        else process.env.ESTUDYNG_OLLAMA_MODEL = original;
+    });
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        assert.equal(url,'http://127.0.0.1:11434/api/chat');
+        const body = JSON.parse(init.body);
+        assert.equal(body.model,'qwen3:4b');
+        assert.equal(body.think,false);
+        assert.equal(body.format.type,'object');
+        assert.ok(body.format.properties.questions.items.properties.resposta);
+        assert.match(body.messages[0].content,/Ensino médio brasileiro/);
+        assert.match(body.messages.at(-1).content,/Anotações sobre pressão atmosférica/);
+        assert.match(body.messages.at(-1).content,/Como a altitude altera a pressão\?/);
+        assert.match(body.messages.at(-1).content,/"page":7,"text":"Na troposfera, a pressão diminui com a altitude."/);
+        assert.doesNotMatch(body.messages.at(-1).content,/página inválida/);
+        assert.match(body.messages[0].content,/Use os trechos do PDF como fonte principal/);
+        return Response.json({message:{content:JSON.stringify({
+            text:'A pressão atmosférica tende a diminuir à medida que a altitude aumenta.',
+            questions:[{
+                enunciado:'O que acontece com a pressão atmosférica ao subir uma montanha?',
+                resposta:'Diminui', opcoes_erradas:['Aumenta','Diminui','Permanece igual'],
+                comentario:'Há menos ar acima do observador.'
+            }]
+        })}});
+    });
+    const result = await studyReply({
+        ...request('explain','Me explique pressão atmosférica'),
+        context:{stage:'medio',reference:'Anotações sobre pressão atmosférica.',missed:['Como a altitude altera a pressão?'],
+            document:{name:'Apostila.pdf',passages:[
+                {page:7,text:'Na troposfera, a pressão diminui com a altitude.'},
+                {page:999,text:'página inválida'}
+            ]}}
+    });
+    assert.equal(result.source,'local-ai');
+    const [question] = result.questions;
+    assert.equal(question.options[question.correct],'Diminui');
+    assert.equal(question.options.length,3);
+});
+
+test('chat pesquisa somente o tema informado e guarda links vindos das bases', async t => {
+    const original = process.env.ESTUDYNG_OLLAMA_MODEL;
+    process.env.ESTUDYNG_OLLAMA_MODEL = 'qwen3:4b';
+    t.after(() => {
+        if (original === undefined) delete process.env.ESTUDYNG_OLLAMA_MODEL;
+        else process.env.ESTUDYNG_OLLAMA_MODEL = original;
+    });
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        if (url instanceof URL) {
+            assert.ok(!url.href.includes('apostila'));
+            assert.ok(!url.href.includes('mensagem'));
+            if (url.hostname === 'pt.wikipedia.org') {
+                assert.equal(url.searchParams.get('srsearch'), 'fotossíntese');
+                return Response.json({query:{search:[{pageid:11,title:'Fotossíntese',snippet:'<b>Produção</b> de açúcares.'}]}});
+            }
+            assert.equal(url.hostname, 'api.crossref.org');
+            assert.equal(url.searchParams.get('query.bibliographic'), 'fotossíntese');
+            return Response.json({message:{items:[{DOI:'10.1234/abc',title:['Artigo sobre fotossíntese']}]}});
+        }
+        assert.equal(url,'http://127.0.0.1:11434/api/chat');
+        const body = JSON.parse(init.body);
+        assert.deepEqual(body.format.required,['text']);
+        assert.match(body.messages[1].content,/mensagem anterior/);
+        assert.match(body.messages.at(-1).content,/Dados de uma apostila/);
+        assert.match(body.messages.at(-1).content,/Artigo sobre fotossíntese/);
+        return Response.json({message:{content:'{"text":"A luz fornece energia ao processo [1]."}'}});
+    });
+    const result = await studyReply({
+        mode:'chat',
+        messages:[{role:'user',content:'mensagem anterior'},{role:'assistant',content:'Vamos revisar.'},{role:'user',content:'Qual o papel da luz?'}],
+        context:{research:'fotossíntese',reference:'Dados de uma apostila'}
+    });
+    assert.equal(result.text,'A luz fornece energia ao processo [1].');
+    assert.deepEqual(result.questions,[]);
+    assert.deepEqual(result.research.results.map(entry => entry.url),['https://pt.wikipedia.org/?curid=11','https://doi.org/10.1234/abc']);
+});
+
+test('referências de uma fonte são preservadas quando a outra falha', async t => {
+    t.mock.method(globalThis, 'fetch', async url => {
+        if (url.hostname === 'pt.wikipedia.org') return new Response(null,{status:503});
+        return Response.json({message:{items:[{DOI:'10.1234/a',title:['Artigo']},{DOI:'https://exemplo.org/',title:['Inválido']}]}});
+    });
+    const research = await findStudySources('biologia');
+    assert.equal(research.incomplete,true);
+    assert.equal(research.results.length,1);
+    assert.equal(research.results[0].provider,'Crossref');
+});
+
+test('Groq gera lista a partir dos trechos do PDF e sinaliza o limite gratuito', async t => {
+    const original = process.env.GROQ_API_KEY;
+    process.env.GROQ_API_KEY = 'mock-groq';
+    t.after(() => {
+        if (original === undefined) delete process.env.GROQ_API_KEY;
+        else process.env.GROQ_API_KEY = original;
+    });
+    const question = {prompt:'Explique a condensação.',options:[],correct:-1,feedback:'É a passagem do vapor para o estado líquido.'};
+    let requests = 0;
+    t.mock.method(globalThis,'fetch',async (url,init) => {
+        assert.equal(url,'https://api.groq.com/openai/v1/chat/completions');
+        assert.equal(init.headers.Authorization,'Bearer mock-groq');
+        const body = JSON.parse(init.body);
+        assert.equal(body.model,'openai/gpt-oss-20b');
+        assert.equal(body.response_format.json_schema.strict,true);
+        assert.match(body.messages.at(-1).content,/"page":3,"text":"O vapor muda para o estado líquido."/);
+        if (++requests > 1) return new Response(null,{status:429});
+        return Response.json({choices:[{message:{content:JSON.stringify({
+            text:'Atividade de Ciências',
+            questions:[question,{...question,prompt:'Defina mudança de estado.'},{...question,prompt:'Dê um exemplo de condensação.'}]
+        })}}]});
+    });
+    const input = {...request('worksheet','Crie uma lista de Ciências'),context:{quantity:3,
+        document:{name:'Apostila.pdf',passages:[{page:3,text:'O vapor muda para o estado líquido.'}]}}};
+    const result = await studyReply(input);
+    assert.equal(result.source,'groq');
+    assert.equal(result.questions.length,3);
+    assert.equal(result.questions[0].feedback,question.feedback);
+    await assert.rejects(studyReply(input),{code:'GROQ_LIMIT'});
+});

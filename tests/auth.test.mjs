@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createApp } from '../server/index.mjs';
+import { createAuth } from '../server/auth.mjs';
+
+const credentials = { email:'  ESTUDO@example.com  ', password:'test-auth-session-123' };
+const registration = { ...credentials, name:'Ana Estuda', confirmation:credentials.password };
+const close = app => new Promise(resolve => app.close(resolve));
+
+async function listen(app) {
+    await new Promise(resolve => app.listen(0,'127.0.0.1',resolve));
+    return 'http://127.0.0.1:'+app.address().port;
+}
+
+function send(base, route, body, headers = {}) {
+    return fetch(base+'/api/auth/'+route,{
+        method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)
+    });
+}
+
+test('cadastro, sessão persistente, rotas protegidas, expiração e logout', async () => {
+    const directory = mkdtempSync(join(tmpdir(),'estudyng-auth-test-'));
+    const databasePath = join(directory,'accounts.sqlite');
+    let app = createApp({ databasePath, secureCookies:false });
+    let base = await listen(app);
+    try {
+        for (const endpoint of ['exercises','study/status','study','run','grade','solution']) {
+            assert.equal((await fetch(base+'/api/'+endpoint)).status,401);
+        }
+        const blockedPage = await fetch(base+'/trilhas/sintaxe/basico',{redirect:'manual'});
+        assert.equal(blockedPage.status,302);
+        assert.equal(blockedPage.headers.get('location'),'/#/entrar');
+        assert.equal((await send(base,'register',{...registration,confirmation:'diferente'})).status,400);
+        assert.equal((await send(base,'register',registration,{origin:'https://example.com'})).status,403);
+
+        const created = await send(base,'register',registration);
+        assert.equal(created.status,201);
+        const {user} = await created.json();
+        assert.deepEqual(Object.keys(user).sort(),['email','id','name','role']);
+        assert.equal(user.role,'student');
+        assert.equal(user.email,'estudo@example.com');
+        const header = created.headers.get('set-cookie');
+        assert.match(header,/HttpOnly; SameSite=Lax; Max-Age=1209600/);
+        assert.doesNotMatch(header,/; Secure/);
+        const cookie = header.split(';')[0];
+        const headers = {cookie};
+        assert.equal((await send(base,'register',{...registration,email:user.email})).status,409);
+        const wrong = await send(base,'login',{...credentials,password:'senha-errada'});
+        const unknown = await send(base,'login',{...credentials,email:'outro@example.com'});
+        assert.equal(wrong.status,401);
+        assert.equal(unknown.status,401);
+        assert.deepEqual(await wrong.json(),await unknown.json());
+
+        await close(app);
+        app=createApp({databasePath,secureCookies:false});
+        base=await listen(app);
+        assert.deepEqual(await (await fetch(base+'/api/auth/session',{headers})).json(),{user});
+        const privatePage=await fetch(base+'/trilhas/sintaxe/basico',{headers,redirect:'manual'});
+        assert.equal(privatePage.headers.get('location'),'/#/trilhas/sintaxe/basico');
+        assert.equal((await fetch(base+'/api/exercises',{headers})).status,200);
+        const signedOut=await send(base,'logout',{},headers);
+        assert.match(signedOut.headers.get('set-cookie'),/Max-Age=0/);
+        assert.deepEqual(await (await fetch(base+'/api/auth/session',{headers})).json(),{user:null});
+        assert.equal((await fetch(base+'/api/exercises',{headers})).status,401);
+        const signedIn=await send(base,'login',credentials);
+        assert.equal(signedIn.status,200);
+        const newCookie=signedIn.headers.get('set-cookie').split(';')[0];
+        assert.notEqual(newCookie,cookie);
+        const inspect = new DatabaseSync(databasePath);
+        try {
+            const stored=inspect.prepare('SELECT password_hash,password_salt FROM users WHERE id=?').get(user.id);
+            assert.equal(stored.password_hash.length,64);
+            assert.equal(stored.password_salt.length,16);
+            assert.notEqual(inspect.prepare('SELECT token_hash FROM sessions').get().token_hash,newCookie.split('=')[1]);
+            inspect.prepare('UPDATE sessions SET expires_at=?').run(Date.now()-1);
+        } finally { inspect.close(); }
+        assert.deepEqual(await (await fetch(base+'/api/auth/session',{headers:{cookie:newCookie}})).json(),{user:null});
+    } finally {
+        if (app.listening) await close(app);
+        unlinkSync(databasePath);
+        rmdirSync(directory);
+    }
+});
+
+test('limita tentativas e emite cookie Secure com HTTPS configurado', async () => {
+    const app=createApp({databasePath:':memory:',secureCookies:true});
+    const base=await listen(app);
+    try {
+        const created=await send(base,'register',registration);
+        assert.match(created.headers.get('set-cookie'),/; Secure$/);
+        for (let count=0;count<5;count++) {
+            assert.equal((await send(base,'login',{...credentials,password:'incorreta'})).status,401);
+        }
+        assert.equal((await send(base,'login',credentials)).status,429);
+    } finally { await close(app); }
+});
+
+test('aplica o perfil de aluno ao banco legado e mantém as sessões', async () => {
+    const directory = mkdtempSync(join(tmpdir(),'estudyng-migration-test-'));
+    const databasePath = join(directory,'accounts.sqlite');
+    const db = new DatabaseSync(databasePath);
+    db.exec(
+        'CREATE TABLE users (id TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL UNIQUE,password_salt BLOB NOT NULL,password_hash BLOB NOT NULL,created_at INTEGER NOT NULL);' +
+        'CREATE TABLE sessions (token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL);' +
+        'CREATE TABLE auth_attempts (bucket TEXT PRIMARY KEY,hits INTEGER NOT NULL,expires_at INTEGER NOT NULL); PRAGMA user_version=1'
+    );
+    db.prepare('INSERT INTO users VALUES (?,?,?,?,?,?)').run('original','Aluno Antigo','old@example.com',Buffer.alloc(16),Buffer.alloc(64),123);
+    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run('original-session','original',Date.now()+60000);
+    db.close();
+    const auth = createAuth(databasePath);
+    try {
+        const record = (await auth.managerDashboard(1)).accounts[0];
+        assert.equal(record.id,'original');
+        assert.equal(record.role,'student');
+        assert.equal(record.sessions,1);
+        assert.equal(record.online,false);
+    } finally {
+        auth.close();
+        unlinkSync(databasePath);
+        rmdirSync(directory);
+    }
+});
+
+test('somente gerente consulta perfis e somente aluno usa os recursos de estudo', async () => {
+    const directory = mkdtempSync(join(tmpdir(),'estudyng-roles-test-'));
+    const databasePath = join(directory,'accounts.sqlite');
+    const manager = {...registration,name:'Gerência Estudyng',email:'gerencia@example.com'};
+    const auth = createAuth(databasePath);
+    try { assert.equal((await auth.provisionManager(manager)).user.role,'manager'); }
+    finally { auth.close(); }
+    const app = createApp({databasePath,secureCookies:false});
+    const base = await listen(app);
+    try {
+        assert.equal((await fetch(base+'/gerente',{redirect:'manual'})).headers.get('location'),'/#/gerente/entrar');
+        const registered=await send(base,'register',{...registration,role:'manager'});
+        assert.equal(registered.status,201);
+        assert.equal((await registered.json()).user.role,'student');
+        assert.equal((await send(base,'login',{...credentials,role:'manager'})).status,401);
+        assert.equal((await send(base,'login',manager)).status,401);
+        const studentCookie=registered.headers.get('set-cookie').split(';')[0];
+        assert.equal((await fetch(base+'/api/manager/dashboard',{headers:{cookie:studentCookie}})).status,403);
+        assert.equal((await fetch(base+'/api/manager/dashboard')).status,401);
+        assert.equal((await fetch(base+'/api/exercises',{headers:{cookie:studentCookie}})).status,200);
+        const signedIn = await send(base,'login',{...manager,role:'manager'});
+        assert.equal(signedIn.status,200);
+        const cookie=signedIn.headers.get('set-cookie').split(';')[0];
+        assert.equal((await fetch(base+'/api/exercises',{headers:{cookie}})).status,403);
+        assert.equal((await fetch(base+'/api/run',{method:'POST',headers:{cookie,'content-type':'application/json'},body:'{}'})).status,403);
+        assert.equal((await fetch(base+'/ide',{headers:{cookie},redirect:'manual'})).headers.get('location'),'/#/gerente/painel');
+        const report=await (await fetch(base+'/api/manager/dashboard',{headers:{cookie}})).json();
+        assert.deepEqual(report.totals,{totalAccounts:2,students:1,onlineAccounts:2,activeSessions:2});
+        assert.deepEqual(report.accounts.map(row=>row.role).sort(),['manager','student']);
+        assert.ok(report.accounts.every(row=>row.online && row.sessions===1));
+        assert.doesNotMatch(JSON.stringify(report),/password_hash|password_salt|token_hash/);
+        await send(base,'logout',{},{cookie:studentCookie});
+        const updated=await (await fetch(base+'/api/manager/dashboard',{headers:{cookie}})).json();
+        assert.equal(updated.totals.onlineAccounts,1);
+        assert.equal(updated.accounts.find(row=>row.role==='student').online,false);
+    } finally {
+        await close(app);
+        unlinkSync(databasePath);
+        rmdirSync(directory);
+    }
+});
