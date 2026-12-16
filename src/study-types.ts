@@ -13,4 +13,4 @@ export type StudyMessage = {
   presentation?: 'worksheet';
   research?: StudyResearch;
 };
-export type StudyReply = { text: string; questions: StudyQuestion[]; source: 'ai' | 'groq' | 'local-ai' | 'library'; research?: StudyResearch };
+export type StudyReply = { text: string; questions: StudyQuestion[]; source: 'ai' | 'groq' | 'cloudflare' | 'local-ai' | 'library'; research?: StudyResearch };

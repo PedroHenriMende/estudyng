@@ -228,3 +228,38 @@ test('Groq gera lista a partir dos trechos do PDF e sinaliza o limite gratuito',
     assert.equal(result.questions[0].feedback,question.feedback);
     await assert.rejects(studyReply(input),{code:'GROQ_LIMIT'});
 });
+
+test('Workers AI usa o texto do PDF e distingue cota esgotada de capacidade temporária', async t => {
+    t.mock.method(globalThis,'fetch',async (url,init) => {
+        assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/run/@cf/openai/gpt-oss-20b');
+        assert.equal(init.headers.Authorization,'Bearer token-de-teste');
+        const body = JSON.parse(init.body);
+        assert.equal(body.response_format.type,'json_schema');
+        assert.match(body.messages.at(-1).content,/"page":4,"text":"O vapor se transforma em gotículas."/);
+        if (body.messages.at(-1).content.includes('cota')) {
+            return Response.json({errors:[{code:3036}]},{status:429});
+        }
+        if (body.messages.at(-1).content.includes('capacidade')) {
+            return Response.json({errors:[{code:3040}]},{status:429});
+        }
+        return Response.json({success:true,result:{response:{text:'Esse processo é a condensação.',questions:[]}}});
+    });
+    const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+    const token = process.env.CLOUDFLARE_AI_TOKEN;
+    process.env.CLOUDFLARE_ACCOUNT_ID = '0123456789abcdef0123456789abcdef';
+    process.env.CLOUDFLARE_AI_TOKEN = 'token-de-teste';
+    t.after(() => {
+        if (account === undefined) delete process.env.CLOUDFLARE_ACCOUNT_ID;
+        else process.env.CLOUDFLARE_ACCOUNT_ID=account;
+        if (token === undefined) delete process.env.CLOUDFLARE_AI_TOKEN;
+        else process.env.CLOUDFLARE_AI_TOKEN=token;
+    });
+    const send = content => studyReply({...request('chat',content),context:{
+        document:{name:'Ciências.pdf',passages:[{page:4,text:'O vapor se transforma em gotículas.'}]}
+    }});
+    assert.deepEqual(await send('Que processo é esse?'),{
+        source:'cloudflare',text:'Esse processo é a condensação.',questions:[]
+    });
+    await assert.rejects(send('cota'),{code:'AI_LIMIT'});
+    await assert.rejects(send('capacidade'),/HTTP 429/);
+});

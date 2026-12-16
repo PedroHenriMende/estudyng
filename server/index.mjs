@@ -70,7 +70,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     try { return json(res,200,await studyReply(body)); }
                     catch (error) {
                         if (error instanceof TypeError) throw error;
-                        if (error.code==='GROQ_LIMIT') return json(res,429,{error:'A cota da IA na nuvem foi atingida. Tente novamente mais tarde.'});
+                        if (error.code==='AI_LIMIT' || error.code==='GROQ_LIMIT') return json(res,429,{error:'A cota da IA na nuvem foi atingida. Tente novamente mais tarde.'});
                         console.error('Tutor:', error.message);
                         const errorMessage = studyProvider()==='local-ai'
                             ? 'A IA local não concluiu a atividade. Confirme que o Ollama está rodando e tente com um pedido mais curto.'
@@ -133,8 +133,8 @@ if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)
     const port=Number(process.env.PORT||3000);
     const host=process.env.ESTUDYNG_HOST || '127.0.0.1';
     const databaseUrl=process.env.DATABASE_URL?.trim();
-    if (process.env.ESTUDYNG_CLOUD==='1' && (!databaseUrl || !process.env.GROQ_API_KEY?.trim())) {
-        throw new Error('Configure DATABASE_URL e GROQ_API_KEY para iniciar a edição na nuvem.');
+    if (process.env.ESTUDYNG_CLOUD==='1' && (!databaseUrl || !['cloudflare','groq'].includes(studyProvider()))) {
+        throw new Error('Configure DATABASE_URL e as credenciais da Cloudflare Workers AI ou da Groq para iniciar a edição na nuvem.');
     }
     const auth=databaseUrl ? await createPostgresAuth(databaseUrl) : undefined;
     createApp({auth}).listen(port,host,()=>console.log('Estudyng ativo na porta '+port));

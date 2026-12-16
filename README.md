@@ -15,11 +15,11 @@ npm start
 
 Abra [localhost:3000](http://localhost:3000) e crie sua conta. No primeiro npm start, o backend cria data/estudyng.sqlite e aplica as migrações. Mantenha a pasta data/ para preservar usuários e sessões ao reiniciar.
 
-### Render com Neon e Groq
+### Render com Neon e Cloudflare Workers AI
 
-Publique o código em um repositório Git privado e use o `render.yaml` como Blueprint no Render. O Blueprint cria um serviço Node no plano **Free**. No Neon, crie um projeto no plano gratuito e use a URL de conexão com pool como `DATABASE_URL`. Crie uma chave no plano gratuito da Groq e informe-a como `GROQ_API_KEY` no Render. Guarde os dois valores como segredos do serviço. O Render informa o endereço `onrender.com` do serviço após o deploy.
+Publique o código em um repositório Git privado e use o `render.yaml` como Blueprint no Render. O Blueprint cria um serviço Node no plano **Free**. No Neon, crie um projeto no plano gratuito e use a URL de conexão com pool como `DATABASE_URL`. Em uma conta Cloudflare no plano **Workers Free**, copie o ID da conta e crie um token no painel do Workers AI. No Render, preencha `CLOUDFLARE_ACCOUNT_ID` com o ID e `CLOUDFLARE_AI_TOKEN` com o token. Guarde os dados de conexão como segredos do serviço. O Render informa o endereço `onrender.com` após o deploy.
 
-Na primeira inicialização, o servidor cria as tabelas de usuários e sessões no Postgres. O banco do ambiente local permanece em SQLite. O serviço só inicia se os dois segredos estiverem configurados. Para provisionar um gerente no Neon, execute `node server/create-manager.mjs` com `DATABASE_URL` no ambiente e o cadastro em JSON pela entrada padrão. O chat usa a Groq, a busca consulta Wikipédia e Crossref, e o OCR lê PDFs no navegador. A Groq recebe os trechos selecionados para responder à atividade. O editor Java abre na versão pública e a execução exige uma instalação separada do executor.
+Na primeira inicialização, o servidor cria as tabelas de usuários e sessões no Postgres. O banco do ambiente local permanece em SQLite. O serviço só inicia com Postgres e a IA na nuvem configurados. Para provisionar um gerente no Neon, execute `node server/create-manager.mjs` com `DATABASE_URL` no ambiente e o cadastro em JSON pela entrada padrão. O chat usa o modelo GPT-OSS 20B do Workers AI, a busca consulta Wikipédia e Crossref, e o OCR lê PDFs no navegador. A Cloudflare recebe os trechos selecionados para responder à atividade. O editor Java abre na versão pública e a execução exige uma instalação separada do executor. A Groq continua disponível para instalações que já usam `GROQ_API_KEY`.
 
 O servidor escuta em 127.0.0.1. Atrás de um proxy HTTPS, configure ESTUDYNG_HTTPS=1 e preserve o cabeçalho Host da origem pública. Isso ativa Secure no cookie de sessão. PORT altera a porta local.
 

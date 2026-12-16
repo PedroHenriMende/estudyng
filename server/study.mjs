@@ -84,6 +84,8 @@ export function localReply(mode, messages) {
 }
 
 export function studyProvider() {
+    if (process.env.CLOUDFLARE_AI_TOKEN?.trim() &&
+        /^[a-f0-9]{32}$/i.test(process.env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? '')) return 'cloudflare';
     if (process.env.GROQ_API_KEY?.trim()) return 'groq';
     if (process.env.ESTUDYNG_OLLAMA_MODEL?.trim()) return 'local-ai';
     return process.env.OPENAI_API_KEY?.trim() ? 'ai' : 'library';
@@ -211,6 +213,31 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
         return ask(input,schema,1800);
     }
 
+    if (source === 'cloudflare') {
+        const account = process.env.CLOUDFLARE_ACCOUNT_ID.trim();
+        const model = '@cf/openai/gpt-oss-20b';
+        const response = await fetch('https://api.cloudflare.com/client/v4/accounts/' + account + '/ai/run/' + model, {
+            method:'POST',
+            headers:{ Authorization:'Bearer ' + process.env.CLOUDFLARE_AI_TOKEN.trim(), 'Content-Type':'application/json' },
+            signal:AbortSignal.timeout(45000),
+            body:JSON.stringify({
+                messages:[{role:'system',content:instructions},...input],
+                response_format:{type:'json_schema',json_schema:format.schema},
+                max_tokens:worksheet?3200:1800
+            })
+        });
+        if (!response.ok) {
+            const failure = await response.json().catch(() => null);
+            if (response.status===429 && failure?.errors?.some(error=>error.code===3036)) {
+                throw Object.assign(new Error('Cota da Cloudflare atingida.'),{code:'AI_LIMIT'});
+            }
+            throw new Error('Cloudflare Workers AI retornou HTTP ' + response.status + '.');
+        }
+        const data = await response.json();
+        if (!data.success || !data.result?.response) throw new Error('A Cloudflare não devolveu uma resposta.');
+        return typeof data.result.response === 'string' ? data.result.response : JSON.stringify(data.result.response);
+    }
+
     if (source === 'groq') {
         const model = process.env.ESTUDYNG_GROQ_MODEL?.trim() || 'openai/gpt-oss-20b';
         const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -280,7 +307,7 @@ export async function studyReply({ mode, messages, context }) {
         Number.isInteger(item?.page) && item.page >= 1 && item.page <= 200 && typeof item.text === 'string' && item.text.trim()
             ? [{page:item.page,text:item.text.trim().slice(0,850)}] : []
     ) : [];
-    const compactContext = local || source==='groq';
+    const compactContext = local || source==='groq' || source==='cloudflare';
     const referenceLimit = compactContext && pdfPassages.length ? 1800 : 6000;
     const reference = typeof context?.reference === 'string' ? context.reference.trim().slice(0,referenceLimit) : '';
     const missed = Array.isArray(context?.missed)

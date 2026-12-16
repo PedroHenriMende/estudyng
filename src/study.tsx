@@ -122,6 +122,7 @@ export function StudyStudio({ progress }: {progress: Progress}) {
   const days = daysToExam();
   const javaDone = completed(progress).size;
   const canAttach = Boolean(source && source !== 'library');
+  const cloudProvider = source === 'cloudflare' ? 'Cloudflare' : source === 'groq' ? 'Groq' : undefined;
   const readingPdf = Boolean(pdfProgress);
 
   useEffect(() => {
@@ -276,7 +277,7 @@ export function StudyStudio({ progress }: {progress: Progress}) {
       <section className="study-main" aria-labelledby="study-title">
         <div className="studio-section-heading">
           <div><span className="studio-icon tutor-icon"><Sparkles size={20}/></span><h2 id="study-title">Seu tutor de estudos</h2></div>
-          {source && <span className="studio-status"><i/>{source==='local-ai'?'IA local · Ollama':source==='groq'?'IA na nuvem · Groq':source==='ai'?'IA conectada':'Biblioteca local'}</span>}
+          {source && <span className="studio-status"><i/>{cloudProvider ? 'IA na nuvem · ' + cloudProvider : source==='local-ai'?'IA local · Ollama':source==='ai'?'IA conectada':'Biblioteca local'}</span>}
         </div>
 
         <div ref={conversation} className="study-conversation" aria-live="polite" aria-busy={pending}>
@@ -327,7 +328,7 @@ export function StudyStudio({ progress }: {progress: Progress}) {
             placeholder={mode==='worksheet'?'Informe a disciplina, a série e o tema da lista…':mode==='chat'?'Envie uma dúvida ou continue a conversa…':'Qual matéria ou tema você quer estudar?'}
             maxLength={1200} disabled={pending} />
           {canAttach && <div className="study-pdf">
-            {pdf && source==='groq' && <span>Os trechos usados na atividade serão enviados à Groq.</span>}
+            {pdf && cloudProvider && <span>Os trechos usados na atividade serão enviados à {cloudProvider}.</span>}
             {pdf && <span className="study-pdf-file" title={pdf.name}>
               {pdf.name} · {pdf.pageCount} {pdf.pageCount === 1 ? 'página' : 'páginas'}
               {pdf.ocrPages > 0 && ' · OCR em ' + pdf.ocrPages + (pdf.ocrPages === 1 ? ' página' : ' páginas')}
