@@ -3,7 +3,7 @@ services:
     name: estudyng
     runtime: node
     plan: free
-    buildCommand: npm ci --include=dev && npm run build
+    buildCommand: npm ci --include=dev && VITE_JAVA_IN_BROWSER=1 npm run build
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:

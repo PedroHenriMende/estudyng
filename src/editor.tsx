@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { java } from '@codemirror/lang-java';
 import { linter } from '@codemirror/lint';
 import { Check, ChevronRight, Code2, FileCode2, FlaskConical, Lightbulb, LoaderCircle, Play, Plus, RotateCcw, Terminal, Trash2, X } from 'lucide-react';
-import { api, diagnosis, localEdition, localJavaNotice, statusNames, useStored } from './state';
+import { api, browserJava, diagnosis, localEdition, localJavaNotice, statusNames, useStored } from './state';
 import type { Exercise, Files, Grade, Run } from './state';
 
 const javaLanguage = java();
@@ -44,6 +44,8 @@ export function Editor({files,onChange,theme,exercise,mode='free',readOnly=false
   const [run,setRun]=useState<Run>();
   const [grade,setGrade]=useState<Grade>();
   const [confirm,setConfirm]=useState<'reset'|'delete'|null>(null);
+  const browserRun=useRef<AbortController>(null);
+  useEffect(()=>()=>browserRun.current?.abort(),[]);
   const current=names.includes(tab)?tab:names[0];
   const editingAids=mode==='free'||mode==='practice';
   const errorText=run?.err || grade?.results.find(r=>r.status==='compile_error')?.error || '';
@@ -70,14 +72,20 @@ export function Editor({files,onChange,theme,exercise,mode='free',readOnly=false
   async function execute(kind:'run'|'public'|'tests') {
     setError('');setBusy(kind);setRun(undefined);setGrade(undefined);
     try {
-      if (kind==='run') setRun(await api<Run>('run',{files,input,entry}));
+      if (kind==='run'&&browserJava) {
+        const controller=new AbortController();
+        browserRun.current=controller;
+        const {runJavaInBrowser}=await import('./java-browser');
+        const result=await runJavaInBrowser(files,input,entry,controller.signal);
+        if (!controller.signal.aborted) setRun(result);
+      } else if (kind==='run') setRun(await api<Run>('run',{files,input,entry}));
       else if (exercise) {
         const report=await api<Grade>('grade',{id:exercise.id,files,mode:kind==='public'?'public':'all'});
         setGrade(report);
         if (kind==='tests'&&!report.results.some(r=>r.status==='unavailable')) onGrade?.(report,files);
       }
-    } catch(e) { setError((e as Error).message); }
-    finally { setBusy(''); }
+    } catch(e) { if ((e as Error).name!=='AbortError') setError((e as Error).message); }
+    finally { browserRun.current=null;setBusy(''); }
   }
 
   function proceed() {
@@ -109,19 +117,22 @@ export function Editor({files,onChange,theme,exercise,mode='free',readOnly=false
     </div>}
     {mode!=='locked'&&<div className="editor-actions">
       {!localEdition&&mode!=='paper'&&<button className="btn primary" disabled={!!busy} onClick={()=>execute('run')}>{busy==='run'?<LoaderCircle className="spin" size={16}/>:<Play size={15}/>} Executar</button>}
-      {!localEdition&&mode==='practice'&&<button className="btn" disabled={!!busy} onClick={()=>execute('public')}><FlaskConical size={16}/> Testes públicos</button>}
-      {!localEdition&&(mode==='paper'||mode==='practice')&&<button className={'btn '+(mode==='paper'?'primary':'')} disabled={!!busy} onClick={()=>execute('tests')}>{busy==='tests'?<LoaderCircle className="spin" size={16}/>:<FlaskConical size={16}/>} {mode==='paper'?'Entregar código':'Executar testes'}</button>}
+      {browserJava&&busy==='run'&&<button className="btn" onClick={()=>browserRun.current?.abort()}>Parar execução</button>}
+      {!localEdition&&!browserJava&&mode==='practice'&&<button className="btn" disabled={!!busy} onClick={()=>execute('public')}><FlaskConical size={16}/> Testes públicos</button>}
+      {!localEdition&&!browserJava&&(mode==='paper'||mode==='practice')&&<button className={'btn '+(mode==='paper'?'primary':'')} disabled={!!busy} onClick={()=>execute('tests')}>{busy==='tests'?<LoaderCircle className="spin" size={16}/>:<FlaskConical size={16}/>} {mode==='paper'?'Entregar código':'Executar testes'}</button>}
       {mode!=='exam'&&<button className="btn flat" disabled={!!busy} onClick={()=>setConfirm('reset')}><RotateCcw size={15}/> Reiniciar</button>}
     </div>}
     {confirm&&!readOnly&&<div className="editor-inline warn" role="alert">{confirm==='reset'?'Restaurar o projeto? O código atual será substituído.':'Excluir '+current+'?'} <button className="btn tiny" onClick={proceed}>Confirmar</button><button className="btn tiny flat" onClick={()=>setConfirm(null)}>Cancelar</button></div>}
     {error&&<p className="notice error-text" role="alert">{error}</p>}
     {localEdition&&mode!=='locked'&&<p className="notice">{localJavaNotice}</p>}
-    {!localEdition&&mode!=='locked'&&<div className="terminal-panel" aria-live="polite">
+    {browserJava&&(mode==='paper'||mode==='practice')&&<p className="notice">A correção automática dos exercícios está disponível na edição com o executor Docker.</p>}
+    {!localEdition&&mode!=='locked'&&(!browserJava||mode!=='paper')&&<div className="terminal-panel" aria-live="polite">
       <div className="terminal-heading"><b><Terminal size={15}/> Terminal</b><button className="btn tiny flat" disabled={!!busy||(!run&&!grade)} onClick={()=>{setRun(undefined);setGrade(undefined);}}>Limpar</button></div>
-      {busy&&<p className="muted terminal-empty">Compilando e executando no JDK 21…</p>}
+      {busy&&<p className="muted terminal-empty">{browserJava?'Carregando Java, compilando e executando no navegador…':'Compilando e executando no JDK 21…'}</p>}
       {run&&<><p className={run.status==='ok'?'green-text':'error-text'}>{statusNames[run.status]}</p><pre>{[run.out,run.err].filter(Boolean).join('\n') || 'Sem saída.'}</pre></>}
       {grade&&<><p className={grade.passed===grade.total?'green-text':'error-text'}>{grade.passed} de {grade.total} testes aprovados</p><Results report={grade}/></>}
       {!run&&!grade&&!busy&&<p className="muted terminal-empty">{mode==='paper'?'A correção fica disponível após a entrega.':'A saída do seu programa aparece aqui.'}</p>}
+      {browserJava&&<p className="muted mini">Java executado neste navegador com <a href="https://github.com/Project516/java-web/tree/b875737a0100280959461560296c0467c28d5921" target="_blank" rel="noreferrer">java-web</a>.</p>}
     </div>}
   </div>;
 }

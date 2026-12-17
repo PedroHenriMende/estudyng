@@ -20,6 +20,7 @@ export type Progress = {lessons:string[];attempts:Attempt[];exams:ExamRecord[];s
 export const initial:Progress = {lessons:[],attempts:[],exams:[],seconds:0};
 export const StudyStorage = createContext('javalab.');
 export const localEdition = import.meta.env.MODE === 'live';
+export const browserJava = !localEdition && import.meta.env.VITE_JAVA_IN_BROWSER === '1';
 export const localJavaNotice = 'A execução e a correção automática de Java estão disponíveis na edição com servidor.';
 
 export function useStored<T>(key:string,initial:T) {

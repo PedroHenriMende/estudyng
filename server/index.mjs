@@ -7,6 +7,7 @@ import { byId, publicCatalog } from './catalog.mjs';
 import { runJava, grade, validateFiles } from './runner.mjs';
 import { studyProvider, studyReply, studyStatus } from './study.mjs';
 import { createAuth, createPostgresAuth, sessionCookie } from './auth.mjs';
+import { serveJavaBrowser } from './java-browser.mjs';
 
 const dist = fileURLToPath(new URL('../dist',import.meta.url));
 const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.svg':'image/svg+xml','.webp':'image/webp','.json':'application/json','.woff2':'font/woff2','.gz':'application/gzip'};
@@ -92,6 +93,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 return json(res,404,{error:'Exercício ou rota não encontrado.'});
             }
             if (req.method!=='GET' && req.method!=='HEAD') return json(res,405,{error:'Método inválido.'});
+            if (process.env.ESTUDYNG_JAVA_DISABLED === '1' && await serveJavaBrowser(req,res,path,secure)) return;
             const managerPage = /^\/gerente(?:\/(?:entrar|painel))?\/?$/.test(path);
             if (privatePage.test(path) || path==='/entrar' || path==='/cadastro' || managerPage) {
                 const user = await auth.user(req);

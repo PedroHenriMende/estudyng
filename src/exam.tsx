@@ -3,7 +3,7 @@ import type { ComponentType, Dispatch, SetStateAction } from 'react';
 import { ArrowRight, ClipboardList, Clock3, LoaderCircle } from 'lucide-react';
 import { exams } from './content';
 import { blank, Editor } from './editor';
-import { api, examScore, localEdition, localJavaNotice, statusNames, todayDate } from './state';
+import { api, browserJava, examScore, localEdition, localJavaNotice, statusNames, todayDate } from './state';
 import type { Diagram, ExamRecord, ExamSession, Exercise, Files, Grade, Progress } from './state';
 
 type Props={
@@ -62,7 +62,7 @@ export function ExamPage({exercises,theme,progress,setProgress,DiagramView,recor
         {label:'Correção de código',earned:fixed?0.75:0,max:0.75,detail:'Trecho esperado: '+exam.fix+' '+exam.explanation}
       ];
       const graded=[];
-      for (const [i,id] of (localEdition?[]:exam.ids).entries()) {
+      for (const [i,id] of (localEdition||browserJava?[]:exam.ids).entries()) {
         const files=session.projects[id]??blank;
         const exercise=exercises.find(e=>e.id===id);
         const max=[2,2,3.5][i];
@@ -78,7 +78,7 @@ export function ExamPage({exercises,theme,progress,setProgress,DiagramView,recor
         graded.push({id,files,grade});
       }
       const report:ExamRecord={name:exam.name,at:Date.now(),score:Math.round(review.reduce((s,r)=>s+r.earned,0)*100)/100,review};
-      if (localEdition) report.localProjects=session.projects;
+      if (localEdition||browserJava) report.localProjects=session.projects;
       for(const {id,files,grade} of graded)record(id,grade,files,'simulado');
       setProgress(p=>({...p,exam:undefined,exams:[report,...p.exams]}));setResult(report);
     } catch(e) {setError((e as Error).message);submitted.current=false;}
@@ -114,13 +114,13 @@ export function ExamPage({exercises,theme,progress,setProgress,DiagramView,recor
   </>;
 
   return <>
-    <div className="page-heading"><div><h1>Simulados</h1><p>{localEdition?'Pratique e revise suas respostas. '+localJavaNotice:'Prepare-se com cinco provas. Cada uma vale 10 pontos, com 90% dedicados à prática.'}</p></div></div>
+    <div className="page-heading"><div><h1>Simulados</h1><p>{localEdition?'Pratique e revise suas respostas. '+localJavaNotice:browserJava?'Pratique com cinco provas e revise o código salvo após a entrega.':'Prepare-se com cinco provas. Cada uma vale 10 pontos, com 90% dedicados à prática.'}</p></div></div>
     {result&&<ReviewExam report={result} />}
     <div className="two-column">
       <section className="panel pad prose"><h2>Escolha um simulado</h2><div className="exam-options">{exams.map((ex,i)=><button className={i===index?'selected':''} key={ex.name} onClick={()=>setIndex(i)}><ClipboardList size={18}/><span>{ex.name}</span><ArrowRight size={16}/></button>)}</div></section>
       <section className="panel pad prose"><h2>Configuração</h2>
         <label className="input-label">Modo de prova<select value={mode} onChange={e=>setMode(e.target.value)}><option>Prática</option><option>Manuscrita</option></select></label>
-        <p>{localEdition?'A entrega corrige a parte de leitura e guarda o código para revisão.':mode==='Prática'?'Compile e execute durante a prova. A correção fica disponível após a entrega.':'Escreva em papel e transcreva. A compilação e a correção acontecem após a entrega.'}</p>
+        <p>{localEdition||browserJava?'A entrega corrige a parte de leitura e guarda o código para revisão.':mode==='Prática'?'Compile e execute durante a prova. A correção fica disponível após a entrega.':'Escreva em papel e transcreva. A compilação e a correção acontecem após a entrega.'}</p>
         <label className="input-label">Duração em minutos<input type="number" min={5} max={180} value={minutes} onChange={e=>setMinutes(Number(e.target.value))}/></label>
         <button className="btn primary" disabled={!exercises.length||minutes<5||minutes>180||!Number.isInteger(minutes)} onClick={begin}>Iniciar simulado <ArrowRight size={16}/></button>
       </section>
