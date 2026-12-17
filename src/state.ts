@@ -37,14 +37,14 @@ export function useStored<T>(key:string,initial:T) {
   return [value,setValue] as const;
 }
 
-export async function api<T>(path:string,body?:object):Promise<T> {
+export async function api<T>(path:string,body?:object,signal?:AbortSignal):Promise<T> {
   if (import.meta.env.MODE==='live') {
     const { localRequest }=await import('./local');
     return localRequest<T>(path,body);
   }
   const response = await fetch('/api/'+path,body?{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
-  }:undefined);
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal
+  }:{signal});
   if (!response.ok) {
     if (response.status===401&&!path.startsWith('auth/')) window.dispatchEvent(new Event('estudyng.session.expired'));
     const json=await response.json().catch(()=>({error:'Servidor indisponível.'}));

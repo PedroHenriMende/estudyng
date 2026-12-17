@@ -12,13 +12,14 @@ import { ExamPage } from './exam';
 import './styles.css';
 import { StudyStudio } from './study';
 import { AccountMenu, SessionGate } from './auth';
+import { ExperienceIndex, ExperienceScene, ProPage, experiences } from './design/experiences';
 import type { Account } from './auth';
 
 const route = () => location.hash.slice(1).replace(/^\//,'') || 'dashboard';
 const href = (name:string) => '#/'+name;
 const icons:Record<string,LucideIcon>={terminal:Terminal,workflow:Workflow,boxes:Boxes,network:Network};
 const categories = [
-  {id:'estudo',label:'Estudo',items:[['trilhas','Trilhas de estudo',BookOpen],['exercicios','Exercícios práticos',Code2],['uml','Laboratório UML',Network],['ide','IDE Java',Terminal],['papel','Programação no papel',NotebookPen]]},
+  {id:'estudo',label:'Estudo',items:[['trilhas','Trilhas de estudo',BookOpen],['exercicios','Exercícios práticos',Code2],['uml','Laboratório UML',Network],['ide','IDE Java',Terminal],['papel','Programação no papel',NotebookPen],['experiencias','Experiências',Boxes],['pro','Estudyng Pro',Sparkles]]},
   {id:'preparacao',label:'Preparação',items:[['java','Preparação Java',LayoutDashboard],['simulados','Simulados',ClipboardList],['consulta','Folha de consulta',FileText],['tutor','Professor virtual',GraduationCap],['erros','Meus erros',TriangleAlert],['plano','Plano de estudos',CalendarDays]]}
 ] as const;
 const routeNames:Record<string,string>=Object.fromEntries([['dashboard','Início'],['desempenho','Meu desempenho'],...categories.flatMap(c=>c.items.map(i=>[i[0],i[1]]))]);
@@ -394,6 +395,7 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
   const [page,id,detail]=path.split('/');
   const examLocked=Boolean(progress.exam);
   const activePage=examLocked?'simulados':page;
+  const scene=activePage==='experiencias' ? experiences.find(item=>item.id===id) : undefined;
   const isPractice=page==='exercicios'||page==='uml'||page==='papel';
   const exercise=catalog.find(x=>x.id===id);
   const load=()=>{setError('');api<Exercise[]>('exercises').then(setCatalog).catch(e=>setError(e.message));};
@@ -416,6 +418,30 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
   },[openGroup]);
   useEffect(()=>{document.documentElement.dataset.theme=theme;},[theme]);
   useEffect(()=>{document.title=(routeNames[activePage]||'Início')+' · Estudyng';},[activePage]);
+  function moveGlass(item:Element|null|undefined) {
+    const nav=navRef.current;
+    if (!nav) return;
+    if (!item) {
+      nav.style.setProperty('--lens-opacity','0');
+      return;
+    }
+    const lens=item.getBoundingClientRect();
+    const dock=nav.getBoundingClientRect();
+    nav.style.setProperty('--lens-left',`${lens.left-dock.left-nav.clientLeft}px`);
+    nav.style.setProperty('--lens-top',`${lens.top-dock.top-nav.clientTop}px`);
+    nav.style.setProperty('--lens-width',`${lens.width}px`);
+    nav.style.setProperty('--lens-height',`${lens.height}px`);
+    nav.style.setProperty('--lens-opacity','1');
+  }
+  const resetGlass=()=>moveGlass(navRef.current?.querySelector(':scope > .nav-item.selected, :scope > .nav-group > button.selected'));
+  useEffect(()=>{
+    const nav=navRef.current;
+    if (!nav) return;
+    resetGlass();
+    const resize=new ResizeObserver(resetGlass);
+    resize.observe(nav);
+    return ()=>resize.disconnect();
+  },[activePage]);
   function record(exerciseId:string,g:Grade,files:Files,mode:string){
     const attempt:Attempt={id:exerciseId,at:Date.now(),passed:g.passed,total:g.total,files,results:g.results,mode};
     setProgress(p=>({...p,attempts:[attempt,...p.attempts]}));
@@ -431,11 +457,16 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
       }
     }}><Icon size={17} strokeWidth={1.8}/><span>{label}</span></a>;
   };
-  return <div className={'shell'+(activePage==='dashboard'?' studio-shell':'')}>
+  return <div className={'shell'+(activePage==='dashboard'?' studio-shell':'')+(scene?' scene-shell':'')}>
     <header className="topbar">
       <div className="topbar-inner">
         <a className="brand" href={href('dashboard')} aria-disabled={examLocked||undefined} onClick={e=>{if(examLocked)e.preventDefault();}}><span className="brand-icon"><BookOpen size={20} strokeWidth={2.1}/></span><b>estudyng<span>.</span></b></a>
-        <nav ref={navRef} className="top-nav" aria-label="Navegação principal">
+        <nav ref={navRef} className="top-nav glass-nav" aria-label="Navegação principal" onPointerLeave={resetGlass}
+          onPointerMove={event=>{
+            const item=(event.target as HTMLElement).closest('.nav-item');
+            if (item&&!item.closest('.nav-dropdown')) moveGlass(item);
+          }} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))resetGlass();}}>
+          <span className="glass-lens" aria-hidden="true"/>
           {item('dashboard','Início',Sparkles)}
           {categories.map(group=>{
             const expanded=openGroup===group.id;
@@ -471,8 +502,8 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
     <main className="content">
       {storage&&<div className="notice" role="alert">O navegador não conseguiu gravar todos os dados locais. As alterações recentes podem ser perdidas ao fechar a página.</div>}
       {error&&page!=='dashboard'&&<div className="notice error-text" role="alert">{error} <button className="btn tiny" onClick={load}>Tentar novamente</button></div>}
-      <div className="page-enter" hidden={activePage!=='dashboard'}><StudyStudio progress={progress}/></div>
-      <div className="page-enter" key={activePage}>
+      <div className="page-enter" hidden={activePage!=='dashboard'}><StudyStudio progress={progress} section={activePage==='dashboard'?id:undefined}/></div>
+      <div className="page-enter" key={scene?.id??activePage}>
       {activePage==='simulados'?<ExamPage exercises={catalog} theme={theme} progress={progress} setProgress={setProgress} DiagramView={UmlDiagram} record={record}/>:<>
         {page==='java'&&<Dashboard progress={progress} exercises={catalog}/>}
         {page==='trilhas'&&<Trails slug={id} lesson={detail} progress={progress} mark={lesson=>setProgress(p=>({...p,lessons:p.lessons.includes(lesson)?p.lessons.filter(l=>l!==lesson):[...p.lessons,lesson]}))}/>}
@@ -483,6 +514,8 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
         {page==='consulta'&&<Consultation progress={progress}/>}
         {page==='plano'&&<Plan exercises={catalog} progress={progress}/>}
         {page==='desempenho'&&<Performance progress={progress} exercises={catalog}/>}
+        {page==='experiencias'&&(scene?<ExperienceScene id={scene.id}/>:<ExperienceIndex progress={progress}/>)}
+        {page==='pro'&&<ProPage/>}
         {!routeNames[page]&&<div className="panel empty"><h2>Página indisponível</h2><a className="btn" href={href('dashboard')}>Voltar ao início</a></div>}
       </>}
       </div>

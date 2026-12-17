@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Gamepad2, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Gamepad2, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles, Square } from 'lucide-react';
 import { api, completed, daysToExam, useStored } from './state';
 import type { Progress } from './state';
 import type { StudyMessage, StudyMode, StudyQuestion, StudyReply, StudyStage } from './study-types';
 import type { StudyPdf } from './study-pdf';
 import { StudyGames } from './study-games';
+import { StudyCrowd, StudyLoader, StudyWaves } from './design/study-motion';
+import { StudyWorkflow } from './design/experiences';
 import './study.css';
 
 const modes = [
@@ -92,7 +94,7 @@ function Worksheet({text,questions}: {text:string;questions:StudyQuestion[]}) {
   </div>;
 }
 
-export function StudyStudio({ progress }: {progress: Progress}) {
+export function StudyStudio({ progress, section }: {progress: Progress; section?:string}) {
   const [sessions, setSessions] = useStored<Session[]>('estudyng.sessions.v1', []);
   const [level, setLevel] = useStored<Level>('estudyng.level.v1', 'iniciante');
   const [stage, setStage] = useState<StudyStage>('general');
@@ -112,6 +114,7 @@ export function StudyStudio({ progress }: {progress: Progress}) {
   const [error, setError] = useState('');
   const busy = useRef(false);
   const pdfRead = useRef<AbortController>(null);
+  const request = useRef<AbortController>(null);
   const studio = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef<HTMLDivElement>(null);
@@ -124,6 +127,18 @@ export function StudyStudio({ progress }: {progress: Progress}) {
   const canAttach = Boolean(source && source !== 'library');
   const cloudProvider = source === 'cloudflare' ? 'Cloudflare' : source === 'groq' ? 'Groq' : undefined;
   const readingPdf = Boolean(pdfProgress);
+
+  useEffect(()=>{
+    if (section==='minijogos'||section==='materias') {
+      const target=document.getElementById(section);
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'start'});
+    } else if (section==='tutor'||section==='fontes'||section==='pdf') {
+      if (section==='fontes' && canAttach) setShowResearch(true);
+      input.current?.focus({preventScroll:true});
+      input.current?.scrollIntoView({block:'center'});
+    }
+  },[section,canAttach]);
 
   useEffect(() => {
     let current = true;
@@ -138,7 +153,7 @@ export function StudyStudio({ progress }: {progress: Progress}) {
     return () => { current = false; };
   }, []);
 
-  useEffect(() => () => { pdfRead.current?.abort(); }, []);
+  useEffect(() => () => { pdfRead.current?.abort();request.current?.abort(); }, []);
 
   useEffect(() => {
     const root = studio.current;
@@ -212,6 +227,8 @@ export function StudyStudio({ progress }: {progress: Progress}) {
     const text = prompt.trim() || (pdf ? 'Use o PDF anexado como base para a atividade.' : '');
     if (!text || busy.current || readingPdf) return;
     busy.current = true;
+    const controller=new AbortController();
+    request.current=controller;
     setPending(true);
     setError('');
     const nextMessages: StudyMessage[] = [...messages, { role: 'user', text }];
@@ -223,7 +240,8 @@ export function StudyStudio({ progress }: {progress: Progress}) {
         mode,
         messages: nextMessages.slice(-9).map(message => ({ role: message.role, content: message.text.slice(0, 6000) })),
         context: { level, stage, quantity, reference, document, research:showResearch ? searchTopic.trim() : undefined, ...performance }
-      });
+      },controller.signal);
+      controller.signal.throwIfAborted();
       setSource(reply.source);
       if (reply.source === 'local-ai') setLocalAvailable(true);
       const assistant: StudyMessage = {
@@ -240,8 +258,9 @@ export function StudyStudio({ progress }: {progress: Progress}) {
       setSearchTopic('');
       requestAnimationFrame(() => conversation.current?.lastElementChild?.scrollIntoView({ block: 'nearest' }));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Tente enviar sua pergunta novamente.');
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Tente enviar sua pergunta novamente.');
     } finally {
+      request.current=null;
       busy.current = false;
       setPending(false);
     }
@@ -257,14 +276,17 @@ export function StudyStudio({ progress }: {progress: Progress}) {
 
   return <div className="studio" ref={studio}>
     <section className="studio-hero" aria-labelledby="studio-title">
+      <StudyWaves/>
       <div className="studio-hero-copy">
         <h1 id="studio-title"><span>Aprenda no</span><span>seu ritmo<b>.</b></span></h1>
         <p>Tire dúvidas de qualquer matéria, pratique para provas e prepare atividades para sua turma.</p>
         <div className="studio-hero-actions">
           <button className="studio-start" type="button" onClick={focusComposer}>Começar a estudar <ArrowDown size={17}/></button>
+          <a className="studio-explore" href="#/experiencias">Explorar experiências <ArrowRight size={16}/></a>
         </div>
       </div>
       <div className="studio-hero-art" aria-hidden="true"/>
+      <StudyCrowd/>
     </section>
 
     <nav className="study-jumps" aria-label="Atalhos de estudo">
@@ -313,7 +335,7 @@ export function StudyStudio({ progress }: {progress: Progress}) {
           </article>)}
         </div>
 
-        <form className="study-composer" onSubmit={submit}>
+        <form className="study-composer glass-composer" onSubmit={submit}>
           <div className="study-modes" role="group" aria-label="Tipo de estudo">
             {modes.map(option => <button key={option.id} type="button" aria-pressed={mode === option.id}
               disabled={pending} onClick={() => setMode(option.id)}><option.icon size={16}/>{option.label}</button>)}
@@ -350,7 +372,7 @@ export function StudyStudio({ progress }: {progress: Progress}) {
                 setPdfProgress('Cancelando a leitura…');
               }}>Cancelar leitura</button>}
             </div>
-            {readingPdf && <span role="status">{pdfProgress}</span>}
+            {readingPdf && <span className="study-loading-line" role="status"><StudyLoader variant="trace"/>{pdfProgress}</span>}
             {pdfError && <span className="study-error" role="alert">{pdfError}</span>}
           </div>}
           {canAttach && <details className="study-reference" key={session?.id ?? 'new'}>
@@ -380,12 +402,11 @@ export function StudyStudio({ progress }: {progress: Progress}) {
                 {[3,5,8,10].map(count=><option key={count} value={count}>{count}</option>)}
               </select></label>}
             </div>
-            <button className="study-send" type="submit" disabled={pending || readingPdf || (!prompt.trim() && !pdf)} aria-label="Enviar objetivo">
-              {pending ? <Clock3 size={20} className="spin"/> : <ArrowUp size={20}/>}
-            </button>
+            {pending ? <button className="study-send study-stop" type="button" aria-label="Parar resposta" onClick={()=>request.current?.abort()}><Square size={17} fill="currentColor"/></button>
+              : <button className="study-send" type="submit" disabled={readingPdf || (!prompt.trim() && !pdf)} aria-label="Enviar objetivo"><ArrowUp size={20}/></button>}
           </div>
         </form>
-        {pending && <p className="study-note" role="status">{showResearch && searchTopic.trim() ? 'Pesquisando fontes e preparando a resposta…' : mode==='chat' ? 'O tutor está respondendo…' : 'Preparando sua atividade…'}</p>}
+        {pending && <p className="study-note study-loading-line" role="status"><StudyLoader variant={mode==='chat'?'dots':'pixels'}/>{showResearch && searchTopic.trim() ? 'Pesquisando fontes e preparando a resposta…' : mode==='chat' ? 'O tutor está respondendo…' : 'Preparando sua atividade…'}</p>}
         {error && <p className="study-note study-error" role="alert">{error}</p>}
         {source==='local-ai'&&localAvailable===false&&<p className="study-note">Abra o Ollama com o modelo configurado para começar.</p>}
         {source === 'library' && <p className="study-note">A biblioteca local tem atividades prontas de matemática, português, história, ciências e Java. A IA conectada gera conteúdo para outros temas.</p>}
@@ -426,5 +447,10 @@ export function StudyStudio({ progress }: {progress: Progress}) {
       </aside>
     </div>
     <StudyGames tutorQuestions={tutorQuestions}/>
+    <StudyWorkflow disabled={pending||readingPdf} onTry={(step,example)=>{
+      setMode((['chat','quiz','plan'] as const)[step]);
+      setPrompt(example);
+      focusComposer();
+    }}/>
   </div>;
 }

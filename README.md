@@ -15,6 +15,8 @@ npm start
 
 Abra [localhost:3000](http://localhost:3000) e crie sua conta. No primeiro npm start, o backend cria data/estudyng.sqlite e aplica as migrações. Mantenha a pasta data/ para preservar usuários e sessões ao reiniciar.
 
+Abra **Estudo → Experiências** para ver o painel Bento, a tinta interativa, as partículas, o caderno ilustrado e a mesa com fitas. Os templates de Kedhareswer Naidu foram adaptados para o Estudyng. A licença MIT está em `src/design/LICENSE`. O registro de interesse em **Estudo → Estudyng Pro** fica no navegador, vinculado à conta que o registrou.
+
 ### Render com Neon e Cloudflare Workers AI
 
 Publique o código em um repositório Git privado e use o `render.yaml` como Blueprint no Render. O Blueprint cria um serviço Node no plano **Free**. No Neon, crie um projeto no plano gratuito e use a URL de conexão com pool como `DATABASE_URL`. Em uma conta Cloudflare no plano **Workers Free**, copie o ID da conta e crie um token no painel do Workers AI. No Render, preencha `CLOUDFLARE_ACCOUNT_ID` com o ID e `CLOUDFLARE_AI_TOKEN` com o token. Guarde os dados de conexão como segredos do serviço. O Render informa o endereço `onrender.com` após o deploy.

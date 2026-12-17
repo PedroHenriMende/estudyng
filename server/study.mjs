@@ -124,7 +124,8 @@ const format = {
 
 let activeRequests = 0;
 
-async function generateStudyText(source, instructions, input, worksheet, quantity, openCount, chat) {
+async function generateStudyText(source, instructions, input, worksheet, quantity, openCount, chat, requestSignal) {
+    const withTimeout = ms => AbortSignal.any([requestSignal,AbortSignal.timeout(ms)]);
     if (source === 'local-ai') {
         const string = {type:'string'};
         const questionSchema = (open = false) => ({
@@ -138,7 +139,7 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
                 ...(!open && { opcoes_erradas:{type:'array', items:{...string,minLength:1,maxLength:160}, minItems:2, maxItems:3} })
             }
         });
-        const signal = AbortSignal.timeout(240000);
+        const signal = withTimeout(240000);
         const model = process.env.ESTUDYNG_OLLAMA_MODEL.trim();
         const useQwenInstruct = model.startsWith('qwen3:4b-instruct-2507');
         const ask = async (messages, schema, maxPrediction, temperature = 0.2) => {
@@ -219,7 +220,7 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
         const response = await fetch('https://api.cloudflare.com/client/v4/accounts/' + account + '/ai/run/' + model, {
             method:'POST',
             headers:{ Authorization:'Bearer ' + process.env.CLOUDFLARE_AI_TOKEN.trim(), 'Content-Type':'application/json' },
-            signal:AbortSignal.timeout(45000),
+            signal:withTimeout(45000),
             body:JSON.stringify({
                 messages:[{role:'system',content:instructions},...input],
                 ...(!chat && {response_format:{type:'json_schema',json_schema:format.schema}}),
@@ -244,7 +245,7 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
         const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method:'POST',
             headers:{ Authorization:'Bearer ' + process.env.GROQ_API_KEY.trim(), 'Content-Type':'application/json' },
-            signal:AbortSignal.timeout(45000),
+            signal:withTimeout(45000),
             body:JSON.stringify({
                 model,
                 messages:[{role:'system',content:instructions},...input],
@@ -261,7 +262,7 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
     const response = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + process.env.OPENAI_API_KEY.trim(), 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(45000),
+        signal: withTimeout(45000),
         body: JSON.stringify({
             model: process.env.ESTUDYNG_MODEL?.trim() || 'gpt-5-mini',
             store: false, instructions, input,
@@ -274,7 +275,7 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
     return data.output?.flatMap(item => item.content ?? []).find(chunk => chunk.type === 'output_text')?.text;
 }
 
-export async function studyReply({ mode, messages, context }) {
+export async function studyReply({ mode, messages, context }, signal = new AbortController().signal) {
     if (!Object.hasOwn(modes, mode) || !Array.isArray(messages) || messages.length < 1 || messages.length > 10 ||
         messages.some(message => !message || !['user', 'assistant'].includes(message.role) ||
             typeof message.content !== 'string' || !message.content.trim() || message.content.length > 6000) ||
@@ -318,7 +319,8 @@ export async function studyReply({ mode, messages, context }) {
     const query = typeof context?.research === 'string' ? context.research.trim().replace(/\s+/g,' ').slice(0,160) : '';
     activeRequests++;
     try {
-        const research = query ? await findStudySources(query) : undefined;
+        const research = query ? await findStudySources(query,signal) : undefined;
+        signal.throwIfAborted();
         const instructions = [
             'Você é o tutor do Estudyng. Responda em português do Brasil no nível ' + level + '.',
             stage, 'O Estudyng é um tutor multidisciplinar, do ensino fundamental ao superior e à formação livre. Siga a matéria pedida pela pessoa. Se receber apenas uma saudação, cumprimente e pergunte o que ela deseja aprender, sem presumir uma disciplina.',
@@ -353,7 +355,7 @@ export async function studyReply({ mode, messages, context }) {
             ];
             return { role, content:contextData.length?[...contextData,'Pedido atual:\n'+content].join('\n\n'):content };
         });
-        const text = await generateStudyText(source,instructions,input,worksheet,quantity,openCount,chat);
+        const text = await generateStudyText(source,instructions,input,worksheet,quantity,openCount,chat,signal);
         if (plainCloudChat && text?.trim()) {
             return { text:text.trim(), questions:[], source, ...(research && {research}) };
         }

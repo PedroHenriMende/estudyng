@@ -1,14 +1,15 @@
 const headers = { 'User-Agent':'Estudyng/1.0 (https://estudyng.onrender.com/)', Accept:'application/json' };
 
-async function getJson(endpoint, params) {
+async function getJson(endpoint, params, requestSignal) {
     const url = new URL(endpoint);
     url.search = new URLSearchParams(params);
     try {
-        const response = await fetch(url, {headers, redirect:'error', signal:AbortSignal.timeout(8500)});
+        const timeout=AbortSignal.timeout(8500);
+        const response = await fetch(url, {headers, redirect:'error', signal:requestSignal ? AbortSignal.any([requestSignal,timeout]) : timeout});
         if (!response.ok) throw new Error('HTTP ' + response.status);
         return await response.json();
     } catch (error) {
-        if (process.env.ESTUDYNG_CLOUD === '1') {
+        if (process.env.ESTUDYNG_CLOUD === '1' && !requestSignal?.aborted) {
             const reason = error.message.startsWith('HTTP ') ? error.message : error.cause?.code ?? error.name;
             console.warn('Busca de fontes:', url.hostname, reason);
         }
@@ -24,10 +25,10 @@ function plainText(text, length) {
         : '';
 }
 
-export async function findStudySources(query) {
+export async function findStudySources(query, signal) {
     const [wiki, crossref] = await Promise.allSettled([
-        getJson('https://pt.wikipedia.org/w/api.php', {action:'query',list:'search',srsearch:query,srlimit:'3',srnamespace:'0',format:'json'}),
-        getJson('https://api.crossref.org/works', {'query.bibliographic':query,rows:'3',select:'DOI,title,container-title,published'})
+        getJson('https://pt.wikipedia.org/w/api.php', {action:'query',list:'search',srsearch:query,srlimit:'3',srnamespace:'0',format:'json'},signal),
+        getJson('https://api.crossref.org/works', {'query.bibliographic':query,rows:'3',select:'DOI,title,container-title,published'},signal)
     ]);
     const pages = wiki.status === 'fulfilled' ? wiki.value?.query?.search : null;
     const articles = crossref.status === 'fulfilled' ? crossref.value?.message?.items : null;

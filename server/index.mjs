@@ -24,7 +24,7 @@ async function readBody(req, maxBytes = 450000) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-const privatePage = /^\/(?:dashboard|java|trilhas|exercicios|uml|ide|papel|simulados|consulta|tutor|erros|plano|desempenho)(?:\/[A-Za-z0-9_-]+)*\/?$/;
+const privatePage = /^\/(?:dashboard|java|trilhas|exercicios|uml|ide|papel|simulados|consulta|tutor|erros|plano|desempenho|experiencias|pro)(?:\/[A-Za-z0-9_-]+)*\/?$/;
 
 export function createApp({ databasePath, auth = createAuth(databasePath), secureCookies = process.env.ESTUDYNG_HTTPS === '1' } = {}) {
     const app = createServer(async(req,res)=>{
@@ -68,8 +68,11 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     return json(res,authAction==='register'?201:200,{user:result.user});
                 }
                 if (path==='/api/study') {
-                    try { return json(res,200,await studyReply(body)); }
+                    const request=new AbortController();
+                    res.once('close',()=>{if (!res.writableEnded) request.abort();});
+                    try { return json(res,200,await studyReply(body,request.signal)); }
                     catch (error) {
+                        if (request.signal.aborted) return;
                         if (error instanceof TypeError) throw error;
                         if (error.code==='AI_LIMIT' || error.code==='GROQ_LIMIT') return json(res,429,{error:'A cota da IA na nuvem foi atingida. Tente novamente mais tarde.'});
                         console.error('Tutor:', error.message);
