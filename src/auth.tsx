@@ -4,7 +4,9 @@ import { ArrowRight, BookOpen, ChevronDown, Eye, EyeOff, LogOut, UserRound } fro
 import { api, localEdition, StudyStorage } from './state';
 import { Smoke } from './smoke';
 import { ManagerDashboard } from './manager';
-import { StudyHeroTexture, StudyLoader, useHeroPointer } from './design/study-motion';
+import { StudyHeroTexture, useHeroPointer } from './design/study-motion';
+import { AccessGlass } from './design/access-glass';
+import { AuthDots, AuthLoadingBar } from './design/auth-loader';
 import './auth.css';
 
 export type Account = { id: string; name: string; email: string; role: 'student' | 'manager' };
@@ -121,14 +123,16 @@ export function SessionGate({ children }: {
   }, [user]);
 
   if (localEdition) return children();
-  if (screen !== 'ready') return <main className="auth-check">
+  if (screen !== 'ready') return <main className="auth-check" aria-busy={screen==='checking'}>
+    <div className="auth-check-card">
     <Brand/>
     {screen === 'checking'
-      ? <p role="status"><StudyLoader variant="dots"/> Verificando sua sessão…</p>
+      ? <><AuthLoadingBar/><p role="status">Verificando sua sessão…</p></>
       : <><p role="alert">Não foi possível verificar sua sessão.</p><button className="btn" type="button" onClick={() => {
         setScreen('checking');
         setVersion(current => current + 1);
       }}>Tentar novamente</button></>}
+    </div>
   </main>;
 
   async function login(values: Record<string, string>) {
@@ -189,8 +193,11 @@ function AuthPage({entry,emailVerification,onSubmit}: {entry:string; emailVerifi
         <Brand/>
         <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
       </aside>
-      <AuthForm key={entry} register={isSignup(entry)} manager={entry===managerLogin} emailVerification={emailVerification}
-        token={isSignup(entry) ? new URLSearchParams(entry.slice(studentSignup.length)).get('confirmar') : null} onSubmit={onSubmit}/>
+      <section className="auth-pane" aria-labelledby="auth-title">
+        <AccessGlass manager={entry===managerLogin} studentHref={studentLogin} managerHref={managerLogin}/>
+        <AuthForm key={entry} register={isSignup(entry)} manager={entry===managerLogin} emailVerification={emailVerification}
+          token={isSignup(entry) ? new URLSearchParams(entry.slice(studentSignup.length)).get('confirmar') : null} onSubmit={onSubmit}/>
+      </section>
     </div>
   </main>;
 }
@@ -227,12 +234,7 @@ function AuthForm({register,manager,emailVerification,token,onSubmit}: {register
     finally { inFlight.current=false;setBusy(false); }
   }
 
-  return <section className="auth-pane" aria-labelledby="auth-title">
-        <nav className="auth-entry" aria-label="Tipo de acesso" data-role={manager?'manager':'student'}>
-          <span className="auth-entry-lens" aria-hidden="true"/>
-          <a href={studentLogin} aria-current={!manager?'page':undefined}>Aluno</a>
-          <a href={managerLogin} aria-current={manager?'page':undefined}>Gerente</a>
-        </nav>
+  return <div className="auth-form-content">
         <h1 id="auth-title" tabIndex={-1}>{title}</h1>
         <p role={sent?'status':undefined}>{description}</p>
         {sent ? <button className="auth-resend" type="button" onClick={()=>setSent(false)}>Usar outro e-mail ou reenviar</button> :
@@ -244,7 +246,7 @@ function AuthForm({register,manager,emailVerification,token,onSubmit}: {register
             {register&&!requestEmail&&<PasswordField name="confirmation" label="Confirmar senha" newPassword/>}
             {error&&<p className="auth-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit">
-              {busy?<><StudyLoader variant="dots"/> {requestEmail?'Enviando confirmação…':register?'Criando conta…':'Entrando…'}</>
+              {busy?<><AuthDots/> {requestEmail?'Enviando confirmação…':register?'Criando conta…':'Entrando…'}</>
                 :<>{requestEmail?'Enviar confirmação':register?'Criar conta':'Entrar'} <ArrowRight size={18}/></>}
             </button>
           </fieldset>
@@ -254,7 +256,7 @@ function AuthForm({register,manager,emailVerification,token,onSubmit}: {register
           {busy ? <span>{register?'Entrar':'Criar conta'}</span>
             : <a href={register?'#/entrar':'#/cadastro'}>{register?'Entrar':'Criar conta'}</a>}
         </p>}
-      </section>;
+      </div>;
 }
 
 export function AccountMenu({account,logout}: {account: Account; logout: () => Promise<void>}) {
