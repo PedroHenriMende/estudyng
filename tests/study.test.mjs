@@ -234,7 +234,7 @@ test('Workers AI usa o texto do PDF e distingue cota esgotada de capacidade temp
         assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/run/@cf/openai/gpt-oss-20b');
         assert.equal(init.headers.Authorization,'Bearer token-de-teste');
         const body = JSON.parse(init.body);
-        assert.equal(body.response_format.type,'json_schema');
+        assert.equal(body.response_format,undefined);
         assert.match(body.messages.at(-1).content,/"page":4,"text":"O vapor se transforma em gotículas."/);
         if (body.messages.at(-1).content.includes('cota')) {
             return Response.json({errors:[{code:3036}]},{status:429});
@@ -242,10 +242,10 @@ test('Workers AI usa o texto do PDF e distingue cota esgotada de capacidade temp
         if (body.messages.at(-1).content.includes('capacidade')) {
             return Response.json({errors:[{code:3040}]},{status:429});
         }
-        const reply = {text:'Esse processo é a condensação.',questions:[]};
+        const reply = 'Esse processo é a condensação.';
         const result = body.messages.at(-1).content.includes('formato nativo')
             ? {response:reply}
-            : {choices:[{message:{content:JSON.stringify(reply)}}]};
+            : {choices:[{message:{content:reply}}]};
         return Response.json({success:true,result});
     });
     const account = process.env.CLOUDFLARE_ACCOUNT_ID;

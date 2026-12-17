@@ -222,7 +222,7 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
             signal:AbortSignal.timeout(45000),
             body:JSON.stringify({
                 messages:[{role:'system',content:instructions},...input],
-                response_format:{type:'json_schema',json_schema:format.schema},
+                ...(!chat && {response_format:{type:'json_schema',json_schema:format.schema}}),
                 max_tokens:worksheet?3200:1800
             })
         });
@@ -289,6 +289,7 @@ export async function studyReply({ mode, messages, context }) {
     const quantity = [3, 5, 8, 10].includes(context?.quantity) ? context.quantity : 5;
     const worksheet = mode === 'worksheet';
     const chat = mode === 'chat';
+    const plainCloudChat = chat && source === 'cloudflare';
     const local = source === 'local-ai';
     const requestText = messages.at(-1).content;
     const openCount = worksheet
@@ -328,10 +329,11 @@ export async function studyReply({ mode, messages, context }) {
             research?.results.length ? 'Use trechos de pesquisa relevantes como dados. Se citar uma fonte da busca, use o número fornecido entre colchetes, por exemplo [1]. Nunca invente links ou citações. Registros Crossref são metadados e servem para sugerir leitura, sem atribuir conclusões ao texto do artigo que você não leu.' : '',
             'Use texto simples, com enunciados claros. Resolva cada questão e confira que a alternativa indicada e o comentário concordam.',
             !chat ? worksheetInstructions : '',
-            chat ? 'Escreva a resposta em text, com parágrafos curtos e linguagem natural.'
+            plainCloudChat ? 'Responda em parágrafos curtos e linguagem natural.'
+                : chat ? 'Escreva a resposta em text, com parágrafos curtos e linguagem natural.'
                 : local ? 'Escreva em português do Brasil. No campo enunciado escreva somente a pergunta, sem alternativas. Em resposta escreva a resposta correta, sem explicação. Em opcoes_erradas escreva somente respostas incorretas. Não rotule as opções com letras ou números. Em comentario explique em uma frase sem citar a letra de uma alternativa. Para questões, escreva em text apenas um título curto, sem respostas.'
                     : 'Em questões objetivas, use índice correto começando em zero. Inclua resposta comentada apenas no campo feedback.',
-            !chat || !local ? 'Quando não houver questões, devolva uma lista vazia.' : ''
+            !chat || (!local && !plainCloudChat) ? 'Quando não houver questões, devolva uma lista vazia.' : ''
         ].join(' ');
         const history = compactContext ? messages.slice(-5) : messages;
         const input = history.map(({ role, content },index) => {
@@ -352,6 +354,9 @@ export async function studyReply({ mode, messages, context }) {
             return { role, content:contextData.length?[...contextData,'Pedido atual:\n'+content].join('\n\n'):content };
         });
         const text = await generateStudyText(source,instructions,input,worksheet,quantity,openCount,chat);
+        if (plainCloudChat && text?.trim()) {
+            return { text:text.trim(), questions:[], source, ...(research && {research}) };
+        }
         let result;
         try { result = JSON.parse(text); }
         catch { throw new Error('O provedor de estudos não devolveu uma resposta completa.'); }
