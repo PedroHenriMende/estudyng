@@ -29,8 +29,10 @@ const fragment = [
   '  float smoke=pow(smoothstep(.26,.82,f),2.);',
   '  float wisp=smoothstep(.48,.69,f)*(1.-smoothstep(.69,.9,f));',
   '  float glow=(1.-smoothstep(0.,.052,abs(f-.57)))*smoothstep(.39,.72,r.y);',
-  '  vec3 color=vec3(.046,.056,.044)+vec3(.60,.65,.61)*smoke*.66+vec3(.36,.42,.36)*wisp*.25;',
-  '  color+=vec3(.61,1.,.22)*glow*.64;',
+  '  float y=uv.y+.16*sin(uv.x*7.5-time*.65)+.09*sin(uv.x*12.+time*.4);',
+  '  float ridge=pow(.5+.5*cos(y*21.+uv.x*2.),7.);',
+  '  vec3 color=vec3(.045,.087,.058)+vec3(.39,.60,.38)*smoke*.59+vec3(.33,.51,.29)*wisp*.22;',
+  '  color+=vec3(.61,.95,.30)*(glow*.48+ridge*.20*smoothstep(.18,.82,uv.x));',
   '  gl_FragColor=vec4(color,1.);',
   '}'
 ].join('\n');
@@ -49,7 +51,8 @@ export function Smoke() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas) return;
+    const panel = canvas?.parentElement;
+    if (!canvas || !panel) return;
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
     let cleanup: (() => void) | undefined;
 
@@ -123,12 +126,12 @@ export function Smoke() {
       resize();
       const observer = new ResizeObserver(resize);
       observer.observe(canvas);
-      canvas.addEventListener('pointermove',move);
+      panel?.addEventListener('pointermove',move,{passive:true});
       raf = requestAnimationFrame(draw);
       cleanup = () => {
         cancelAnimationFrame(raf);
         observer.disconnect();
-        canvas.removeEventListener('pointermove',move);
+        panel?.removeEventListener('pointermove',move);
         delete canvas.dataset.ready;
         release();
       };

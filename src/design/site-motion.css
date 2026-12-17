@@ -15,7 +15,7 @@
   .studio .study-crowd {translate:calc(var(--hero-shift-x,0px)*-.75) calc(var(--hero-shift-y,0px)*-.75);transition:translate .25s ease-out}
   .studio-hero-dots {animation:study-dots-in .8s .13s cubic-bezier(.2,.75,.24,1) backwards}
   .studio-hero-ink::after {animation:study-ink-entry .9s cubic-bezier(.2,.65,.25,1) both}
-  .studio-hero[data-pointer=active] .studio-hero-ink::before {opacity:1}
+  [data-hero-motion][data-pointer=active] .studio-hero-ink::before {opacity:1}
   .studio .study-jumps[data-study-reveal],.studio .study-main[data-study-reveal] {transition:opacity .44s cubic-bezier(.2,.75,.22,1),translate .44s cubic-bezier(.2,.75,.22,1)}
   .study-jumps button,.studio-hero-actions .studio-start {transition:translate .2s ease,background .2s ease,box-shadow .2s ease}
   .study-jumps button:hover,.studio-hero-actions .studio-start:hover {translate:0 -2px;box-shadow:0 4px 12px #2847253d}

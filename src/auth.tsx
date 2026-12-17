@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { ArrowRight, BookOpen, ChevronDown, Eye, EyeOff, LoaderCircle, LogOut, UserRound } from 'lucide-react';
+import { ArrowRight, BookOpen, ChevronDown, Eye, EyeOff, LogOut, UserRound } from 'lucide-react';
 import { api, localEdition, StudyStorage } from './state';
 import { Smoke } from './smoke';
 import { ManagerDashboard } from './manager';
+import { StudyHeroTexture, StudyLoader, useHeroPointer } from './design/study-motion';
 import './auth.css';
 
 export type Account = { id: string; name: string; email: string; role: 'student' | 'manager' };
@@ -120,7 +121,7 @@ export function SessionGate({ children }: {
   if (screen !== 'ready') return <main className="auth-check">
     <Brand/>
     {screen === 'checking'
-      ? <p role="status"><LoaderCircle className="spin" size={18}/> Verificando sua sessão…</p>
+      ? <p role="status"><StudyLoader variant="dots"/> Verificando sua sessão…</p>
       : <><p role="alert">Não foi possível verificar sua sessão.</p><button className="btn" type="button" onClick={() => {
         setScreen('checking');
         setVersion(current => current + 1);
@@ -143,7 +144,7 @@ export function SessionGate({ children }: {
   if (user?.role==='manager') return <ManagerDashboard accountMenu={<AccountMenu account={user} logout={logout}/>}/>;
   return user
     ? <StudyStorage.Provider value={'javalab.account.'+user.id+'.'} key={user.id}>{children(user, logout)}</StudyStorage.Provider>
-    : <AuthPage register={register} manager={manager} onSubmit={login} key={entry}/>;
+    : <AuthPage entry={entry} onSubmit={login}/>;
 }
 
 function Brand() {
@@ -164,7 +165,33 @@ function PasswordField({ name, label, newPassword }: {name: string; label: strin
   </label>;
 }
 
-function AuthPage({register,manager,onSubmit}: {register: boolean; manager: boolean; onSubmit: (fields: Record<string,string>)=>Promise<void>}) {
+type AuthSubmit = (fields: Record<string,string>)=>Promise<void>;
+
+function AuthPage({entry,onSubmit}: {entry:string; onSubmit:AuthSubmit}) {
+  const hero=useHeroPointer();
+  const page=useRef<HTMLElement>(null);
+  const lastEntry=useRef(entry);
+  useEffect(()=>{
+    if (lastEntry.current===entry) return;
+    lastEntry.current=entry;
+    page.current?.querySelector<HTMLElement>('#auth-title')?.focus({preventScroll:true});
+  },[entry]);
+
+  return <main className="auth-page" ref={page}>
+    <div className="auth-layout">
+      <aside className="auth-visual" ref={hero} data-hero-motion aria-label="Estudyng">
+        <Smoke/>
+        <div className="studio-hero-art auth-book" aria-hidden="true"/>
+        <StudyHeroTexture/>
+        <Brand/>
+        <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
+      </aside>
+      <AuthForm key={entry} register={entry===studentSignup} manager={entry===managerLogin} onSubmit={onSubmit}/>
+    </div>
+  </main>;
+}
+
+function AuthForm({register,manager,onSubmit}: {register:boolean; manager:boolean; onSubmit:AuthSubmit}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const inFlight=useRef(false);
@@ -185,19 +212,12 @@ function AuthPage({register,manager,onSubmit}: {register: boolean; manager: bool
     finally { inFlight.current=false;setBusy(false); }
   }
 
-  return <main className="auth-page">
-    <div className="auth-layout">
-      <aside className="auth-visual" aria-label="Estudyng">
-        <Smoke/>
-        <Brand/>
-        <p>Aprenda no<br/> seu <em>ritmo.</em></p>
-      </aside>
-      <section className="auth-pane" aria-labelledby="auth-title">
+  return <section className="auth-pane" aria-labelledby="auth-title">
         <nav className="auth-entry" aria-label="Tipo de acesso">
           <a href={studentLogin} aria-current={!manager?'page':undefined}>Aluno</a>
           <a href={managerLogin} aria-current={manager?'page':undefined}>Gerente</a>
         </nav>
-        <h1 id="auth-title">{register?'Crie sua conta de aluno':manager?'Acesso de gerente':'Entre como aluno'}</h1>
+        <h1 id="auth-title" tabIndex={-1}>{register?'Crie sua conta de aluno':manager?'Acesso de gerente':'Entre como aluno'}</h1>
         <p>{register?'Comece a estudar e acompanhe seu progresso.':manager?'Consulte as contas e as sessões do Estudyng.':'Retome seus estudos de onde parou.'}</p>
         <form className="auth-form" onSubmit={submit} aria-busy={busy}>
           <fieldset disabled={busy}>
@@ -207,7 +227,7 @@ function AuthPage({register,manager,onSubmit}: {register: boolean; manager: bool
             {register&&<PasswordField name="confirmation" label="Confirmar senha" newPassword/>}
             {error&&<p className="auth-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit">
-              {busy?<><LoaderCircle size={18} className="spin"/> {register?'Criando conta…':'Entrando…'}</>
+              {busy?<><StudyLoader variant="dots"/> {register?'Criando conta…':'Entrando…'}</>
                 :<>{register?'Criar conta':'Entrar'} <ArrowRight size={18}/></>}
             </button>
           </fieldset>
@@ -216,9 +236,7 @@ function AuthPage({register,manager,onSubmit}: {register: boolean; manager: bool
           {busy ? <span>{register?'Entrar':'Criar conta'}</span>
             : <a href={register?'#/entrar':'#/cadastro'}>{register?'Entrar':'Criar conta'}</a>}
         </p>}
-      </section>
-    </div>
-  </main>;
+      </section>;
 }
 
 export function AccountMenu({account,logout}: {account: Account; logout: () => Promise<void>}) {

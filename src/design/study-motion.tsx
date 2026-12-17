@@ -95,6 +95,13 @@ export function StudyWaves() {
 
 const objects=[Calculator,Atom,BookOpen,Globe2,Code2,Shapes];
 
+export function StudyHeroTexture() {
+  return <>
+    <div className="studio-hero-dots" aria-hidden="true"/>
+    <div className="studio-hero-ink" aria-hidden="true"/>
+  </>;
+}
+
 export function useHeroPointer() {
   const ref=useRef<HTMLElement>(null);
   useEffect(()=>{

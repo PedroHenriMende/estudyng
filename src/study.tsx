@@ -6,7 +6,7 @@ import type { Progress } from './state';
 import type { StudyMessage, StudyMode, StudyQuestion, StudyReply, StudyStage } from './study-types';
 import type { StudyPdf } from './study-pdf';
 import { StudyGames } from './study-games';
-import { StudyCrowd, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
+import { StudyCrowd, StudyHeroTexture, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
 import { StudyWorkflow } from './design/experiences';
 import './study.css';
 
@@ -276,10 +276,9 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
   }
 
   return <div className="studio" ref={studio}>
-    <section ref={hero} className="studio-hero" aria-labelledby="studio-title">
+    <section ref={hero} className="studio-hero" data-hero-motion aria-labelledby="studio-title">
       <StudyWaves/>
-      <div className="studio-hero-dots" aria-hidden="true"/>
-      <div className="studio-hero-ink" aria-hidden="true"/>
+      <StudyHeroTexture/>
       <div className="studio-hero-copy">
         <h1 id="studio-title"><span>Aprenda no</span><span>seu ritmo<b>.</b></span></h1>
         <p>Tire dúvidas de qualquer matéria, pratique para provas e prepare atividades para sua turma.</p>
