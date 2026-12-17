@@ -1,11 +1,19 @@
-const headers = { 'User-Agent':'Estudyng/1.0 (educational reference search)', Accept:'application/json' };
+const headers = { 'User-Agent':'Estudyng/1.0 (https://estudyng.onrender.com/)', Accept:'application/json' };
 
 async function getJson(endpoint, params) {
     const url = new URL(endpoint);
     url.search = new URLSearchParams(params);
-    const response = await fetch(url, {headers, redirect:'error', signal:AbortSignal.timeout(5500)});
-    if (!response.ok) throw new Error('Busca indisponível');
-    return response.json();
+    try {
+        const response = await fetch(url, {headers, redirect:'error', signal:AbortSignal.timeout(8500)});
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return await response.json();
+    } catch (error) {
+        if (process.env.ESTUDYNG_CLOUD === '1') {
+            const reason = error.message.startsWith('HTTP ') ? error.message : error.cause?.code ?? error.name;
+            console.warn('Busca de fontes:', url.hostname, reason);
+        }
+        throw error;
+    }
 }
 
 function plainText(text, length) {
