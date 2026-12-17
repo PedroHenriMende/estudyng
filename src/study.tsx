@@ -6,7 +6,7 @@ import type { Progress } from './state';
 import type { StudyMessage, StudyMode, StudyQuestion, StudyReply, StudyStage } from './study-types';
 import type { StudyPdf } from './study-pdf';
 import { StudyGames } from './study-games';
-import { StudyCrowd, StudyLoader, StudyWaves } from './design/study-motion';
+import { StudyCrowd, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
 import { StudyWorkflow } from './design/experiences';
 import './study.css';
 
@@ -116,6 +116,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
   const pdfRead = useRef<AbortController>(null);
   const request = useRef<AbortController>(null);
   const studio = useRef<HTMLDivElement>(null);
+  const hero = useHeroPointer();
   const input = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const session = sessions.find(item => item.id === active);
@@ -275,8 +276,10 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
   }
 
   return <div className="studio" ref={studio}>
-    <section className="studio-hero" aria-labelledby="studio-title">
+    <section ref={hero} className="studio-hero" aria-labelledby="studio-title">
       <StudyWaves/>
+      <div className="studio-hero-dots" aria-hidden="true"/>
+      <div className="studio-hero-ink" aria-hidden="true"/>
       <div className="studio-hero-copy">
         <h1 id="studio-title"><span>Aprenda no</span><span>seu ritmo<b>.</b></span></h1>
         <p>Tire dúvidas de qualquer matéria, pratique para provas e prepare atividades para sua turma.</p>
@@ -289,14 +292,14 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
       <StudyCrowd/>
     </section>
 
-    <nav className="study-jumps" aria-label="Atalhos de estudo">
+    <nav className="study-jumps" aria-label="Atalhos de estudo" data-study-reveal>
       <button type="button" onClick={focusComposer}><MessageCircle size={16}/> Tutor</button>
       <button type="button" onClick={() => jumpToSection('materias')}><BookOpen size={16}/> Matérias</button>
       <button type="button" onClick={() => jumpToSection('minijogos')}><Gamepad2 size={16}/> Minijogos</button>
     </nav>
 
     <div className="studio-workspace">
-      <section className="study-main" aria-labelledby="study-title">
+      <section className="study-main" aria-labelledby="study-title" data-study-reveal>
         <div className="studio-section-heading">
           <div><span className="studio-icon tutor-icon"><Sparkles size={20}/></span><h2 id="study-title">Seu tutor de estudos</h2></div>
           {source && <span className="studio-status"><i/>{cloudProvider ? 'IA na nuvem · ' + cloudProvider : source==='local-ai'?'IA local · Ollama':source==='ai'?'IA conectada':'Biblioteca local'}</span>}

@@ -95,6 +95,47 @@ export function StudyWaves() {
 
 const objects=[Calculator,Atom,BookOpen,Globe2,Code2,Shapes];
 
+export function useHeroPointer() {
+  const ref=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const hero=ref.current;
+    if (!hero) return;
+    const motion=matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+    let frame=0;
+    function move(event:PointerEvent) {
+      if (!hero || !motion.matches || event.pointerType==='touch') return;
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const bounds=hero.getBoundingClientRect();
+        const x=Math.max(0,Math.min(1,(event.clientX-bounds.left)/bounds.width));
+        const y=Math.max(0,Math.min(1,(event.clientY-bounds.top)/bounds.height));
+        hero.style.setProperty('--hero-light-x',`${x*100}%`);
+        hero.style.setProperty('--hero-light-y',`${y*100}%`);
+        hero.style.setProperty('--hero-shift-x',`${(x-.5)*24}px`);
+        hero.style.setProperty('--hero-shift-y',`${(y-.5)*18}px`);
+        hero.dataset.pointer='active';
+      });
+    }
+    function reset() {
+      cancelAnimationFrame(frame);
+      if (!hero) return;
+      delete hero.dataset.pointer;
+      hero.style.removeProperty('--hero-shift-x');
+      hero.style.removeProperty('--hero-shift-y');
+    }
+    hero.addEventListener('pointermove',move,{passive:true});
+    hero.addEventListener('pointerleave',reset);
+    motion.addEventListener('change',reset);
+    return ()=>{
+      reset();
+      hero.removeEventListener('pointermove',move);
+      hero.removeEventListener('pointerleave',reset);
+      motion.removeEventListener('change',reset);
+    };
+  },[]);
+  return ref;
+}
+
 export function StudyCrowd() {
   return <div className="study-crowd" aria-hidden="true">
     <div className="study-crowd-path"/>

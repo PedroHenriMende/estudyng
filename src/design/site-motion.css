@@ -1,0 +1,59 @@
+@media (prefers-reduced-motion: no-preference) {
+  .glass-nav .nav-dropdown:not([hidden]) {animation:study-menu-in .26s cubic-bezier(.2,.8,.24,1) both}
+  .glass-nav .nav-item svg {transition:transform .2s ease}
+  @keyframes study-menu-in {
+    from {opacity:0;translate:0 -4px;clip-path:inset(0 0 35% round 17px)}
+    to {opacity:1;translate:0 0;clip-path:inset(0 round 17px)}
+  }
+
+  .studio .studio-hero h1 span {animation-duration:.67s}
+  .studio .studio-hero h1 span+span {animation-delay:.11s}
+  .studio-hero-copy > p,.studio-hero-actions {animation:study-rise .52s cubic-bezier(.18,.75,.23,1) .15s backwards}
+  .studio-hero-actions {animation-delay:.23s}
+  .studio .studio-hero-art {animation:study-cover-in .9s cubic-bezier(.2,.75,.24,1) both}
+  .studio .studio-hero-art::before {scale:1.05;translate:var(--hero-shift-x,0) var(--hero-shift-y,0);transition:translate .25s ease-out}
+  .studio .study-crowd {translate:calc(var(--hero-shift-x,0px)*-.75) calc(var(--hero-shift-y,0px)*-.75);transition:translate .25s ease-out}
+  .studio-hero-dots {animation:study-dots-in .8s .13s cubic-bezier(.2,.75,.24,1) backwards}
+  .studio-hero-ink::after {animation:study-ink-entry .9s cubic-bezier(.2,.65,.25,1) both}
+  .studio-hero[data-pointer=active] .studio-hero-ink::before {opacity:1}
+  .studio .study-jumps[data-study-reveal],.studio .study-main[data-study-reveal] {transition:opacity .44s cubic-bezier(.2,.75,.22,1),translate .44s cubic-bezier(.2,.75,.22,1)}
+  .study-jumps button,.studio-hero-actions .studio-start {transition:translate .2s ease,background .2s ease,box-shadow .2s ease}
+  .study-jumps button:hover,.studio-hero-actions .studio-start:hover {translate:0 -2px;box-shadow:0 4px 12px #2847253d}
+
+  @keyframes study-rise {from{opacity:0;translate:0 12px}to{opacity:1;translate:0 0}}
+  @keyframes study-cover-in {from{clip-path:inset(0 0 0 55% round 48%);opacity:.14;transform:scale(1.045)}to{clip-path:inset(0);transform:none}}
+  @keyframes study-dots-in {from{opacity:0;translate:32px -7px;scale:1.13}to{opacity:.67;translate:0 0;scale:1}}
+  @keyframes study-ink-entry {0%{opacity:0;transform:translateX(-45%) skewX(-14deg)}35%{opacity:.8}100%{opacity:0;transform:translateX(75%) skewX(-14deg)}}
+  @supports (animation-timeline:scroll()) {
+    .site-reading-progress {
+      position:absolute;inset:auto 0 0;height:2px;pointer-events:none;
+      background:linear-gradient(90deg,#49995b,#b9ef68);transform-origin:left;transform:scaleX(0);
+      animation:site-reading linear both;animation-timeline:scroll(root block);
+    }
+    @keyframes site-reading {to {transform:scaleX(1)}}
+  }
+}
+
+.studio-hero-dots,.studio-hero-ink {position:absolute;inset:0;pointer-events:none}
+.studio-hero-dots {
+  z-index:0;opacity:.67;
+  background:radial-gradient(circle,#c8f69895 0 1px,transparent 1.45px) 0 0/7px 7px;
+  mask-image:radial-gradient(ellipse 47% 65% at 86% 28%,#000 1%,transparent 80%);
+  translate:calc(var(--hero-shift-x,0px)*.55) calc(var(--hero-shift-y,0px)*.55);
+}
+.studio-hero-ink {z-index:0;overflow:hidden}
+.studio-hero-ink::before {
+  content:'';position:absolute;inset:0;opacity:0;transition:opacity .3s ease;
+  background:radial-gradient(ellipse 30% 46% at var(--hero-light-x,78%) var(--hero-light-y,44%),#d0ff7861,#85d94526 47%,transparent 80%);
+  mix-blend-mode:screen;
+}
+.studio-hero-ink::after {
+  content:'';position:absolute;inset:-15% -20%;opacity:0;mix-blend-mode:screen;
+  background:radial-gradient(ellipse 26% 72% at 63% 45%,#ccff8f5e,#6bba483e 46%,transparent 78%);
+}
+@media(max-width:650px) {
+  .studio-hero-dots {mask-image:radial-gradient(ellipse 57% 32% at 80% 77%,#000 1%,transparent 88%)}
+}
+@media(prefers-reduced-motion:reduce) {
+  .studio-hero-ink {display:none}
+}

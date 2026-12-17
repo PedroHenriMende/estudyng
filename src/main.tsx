@@ -1,4 +1,5 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Boxes, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, CircleCheck, ClipboardList, Clock3, Code2, FileCode2, FileText, FlaskConical, GraduationCap, LayoutDashboard, Moon, Network, NotebookPen, Play, Search, Sparkles, Sun, Target, Terminal, TriangleAlert, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -13,6 +14,7 @@ import './styles.css';
 import { StudyStudio } from './study';
 import { AccountMenu, SessionGate } from './auth';
 import { ExperienceIndex, ExperienceScene, ProPage, experiences } from './design/experiences';
+import './design/site-motion.css';
 import type { Account } from './auth';
 
 const route = () => location.hash.slice(1).replace(/^\//,'') || 'dashboard';
@@ -392,6 +394,8 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
   const [storage,setStorage]=useState(false);
   const [openGroup,setOpenGroup]=useState<string|null>(null);
   const navRef=useRef<HTMLElement>(null);
+  const viewRef=useRef<HTMLDivElement>(null);
+  const examLockRef=useRef(false);
   const [page,id,detail]=path.split('/');
   const examLocked=Boolean(progress.exam);
   const activePage=examLocked?'simulados':page;
@@ -399,14 +403,39 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
   const isPractice=page==='exercicios'||page==='uml'||page==='papel';
   const exercise=catalog.find(x=>x.id===id);
   const load=()=>{setError('');api<Exercise[]>('exercises').then(setCatalog).catch(e=>setError(e.message));};
+  useEffect(()=>{examLockRef.current=examLocked;},[examLocked]);
   useEffect(()=>{
     load();
-    const hash=()=>{setPath(route());setOpenGroup(null);window.scrollTo(0,0);};
+    let current=route();
+    let entrance:Animation|undefined;
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    const hash=()=>{
+      const next=route();
+      if (next===current) return;
+      const sameDashboard=next.split('/')[0]==='dashboard' && current.split('/')[0]==='dashboard';
+      current=next;
+      entrance?.cancel();
+      window.scrollTo({top:0,behavior:'instant'});
+      flushSync(()=>{setPath(next);setOpenGroup(null);});
+      if (reduced.matches || sameDashboard || examLockRef.current) return;
+      entrance=viewRef.current?.animate?.([
+        {opacity:0.25,translate:'0 16px'},
+        {opacity:1,translate:'0 0'}
+      ],{duration:360,easing:'cubic-bezier(.18,.75,.23,1)'});
+    };
+    const reduceMotion=()=>{if (reduced.matches) entrance?.cancel();};
     const unavailable=()=>setStorage(true);
     window.addEventListener('hashchange',hash);
+    reduced.addEventListener('change',reduceMotion);
     window.addEventListener('javalab.storage',unavailable);
     const timer=window.setInterval(()=>{if(document.visibilityState==='visible' && document.hasFocus())setProgress(p=>({...p,seconds:p.seconds+15}));},15000);
-    return ()=>{window.removeEventListener('hashchange',hash);window.removeEventListener('javalab.storage',unavailable);window.clearInterval(timer);};
+    return ()=>{
+      entrance?.cancel();
+      reduced.removeEventListener('change',reduceMotion);
+      window.removeEventListener('hashchange',hash);
+      window.removeEventListener('javalab.storage',unavailable);
+      window.clearInterval(timer);
+    };
   },[setProgress]);
   useEffect(()=>{
     if(!openGroup)return;
@@ -465,6 +494,9 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
           onPointerMove={event=>{
             const item=(event.target as HTMLElement).closest('.nav-item');
             if (item&&!item.closest('.nav-dropdown')) moveGlass(item);
+          }} onFocus={event=>{
+            const item=(event.target as HTMLElement).closest('.nav-item');
+            if (item&&!item.closest('.nav-dropdown')&&item.matches(':focus-visible')) moveGlass(item);
           }} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))resetGlass();}}>
           <span className="glass-lens" aria-hidden="true"/>
           {item('dashboard','Início',Sparkles)}
@@ -498,12 +530,14 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
           {account&&logout&&<AccountMenu account={account} logout={logout}/>}
         </div>
       </div>
+      {activePage!=='experiencias'&&<div className="site-reading-progress" aria-hidden="true"/>}
     </header>
     <main className="content">
+      <div className="route-view" ref={viewRef}>
       {storage&&<div className="notice" role="alert">O navegador não conseguiu gravar todos os dados locais. As alterações recentes podem ser perdidas ao fechar a página.</div>}
       {error&&page!=='dashboard'&&<div className="notice error-text" role="alert">{error} <button className="btn tiny" onClick={load}>Tentar novamente</button></div>}
-      <div className="page-enter" hidden={activePage!=='dashboard'}><StudyStudio progress={progress} section={activePage==='dashboard'?id:undefined}/></div>
-      <div className="page-enter" key={scene?.id??activePage}>
+      <div hidden={activePage!=='dashboard'}><StudyStudio progress={progress} section={activePage==='dashboard'?id:undefined}/></div>
+      <div key={scene?.id??activePage} hidden={activePage==='dashboard'}>
       {activePage==='simulados'?<ExamPage exercises={catalog} theme={theme} progress={progress} setProgress={setProgress} DiagramView={UmlDiagram} record={record}/>:<>
         {page==='java'&&<Dashboard progress={progress} exercises={catalog}/>}
         {page==='trilhas'&&<Trails slug={id} lesson={detail} progress={progress} mark={lesson=>setProgress(p=>({...p,lessons:p.lessons.includes(lesson)?p.lessons.filter(l=>l!==lesson):[...p.lessons,lesson]}))}/>}
@@ -518,6 +552,7 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
         {page==='pro'&&<ProPage/>}
         {!routeNames[page]&&<div className="panel empty"><h2>Página indisponível</h2><a className="btn" href={href('dashboard')}>Voltar ao início</a></div>}
       </>}
+      </div>
       </div>
       <footer className="page-footer"><span>Estudyng</span>{activePage!=='dashboard'&&<span>Material de Backend Java <b>·</b> SENAI Ribeirão Preto</span>}</footer>
     </main>
