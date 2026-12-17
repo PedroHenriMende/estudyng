@@ -234,8 +234,9 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
             throw new Error('Cloudflare Workers AI retornou HTTP ' + response.status + '.');
         }
         const data = await response.json();
-        if (!data.success || !data.result?.response) throw new Error('A Cloudflare não devolveu uma resposta.');
-        return typeof data.result.response === 'string' ? data.result.response : JSON.stringify(data.result.response);
+        const content = data.result?.choices?.[0]?.message?.content ?? data.result?.response;
+        if (!data.success || !content) throw new Error('A Cloudflare não devolveu uma resposta.');
+        return typeof content === 'string' ? content : JSON.stringify(content);
     }
 
     if (source === 'groq') {

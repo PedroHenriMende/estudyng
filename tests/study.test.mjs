@@ -242,7 +242,11 @@ test('Workers AI usa o texto do PDF e distingue cota esgotada de capacidade temp
         if (body.messages.at(-1).content.includes('capacidade')) {
             return Response.json({errors:[{code:3040}]},{status:429});
         }
-        return Response.json({success:true,result:{response:{text:'Esse processo é a condensação.',questions:[]}}});
+        const reply = {text:'Esse processo é a condensação.',questions:[]};
+        const result = body.messages.at(-1).content.includes('formato nativo')
+            ? {response:reply}
+            : {choices:[{message:{content:JSON.stringify(reply)}}]};
+        return Response.json({success:true,result});
     });
     const account = process.env.CLOUDFLARE_ACCOUNT_ID;
     const token = process.env.CLOUDFLARE_AI_TOKEN;
@@ -258,6 +262,9 @@ test('Workers AI usa o texto do PDF e distingue cota esgotada de capacidade temp
         document:{name:'Ciências.pdf',passages:[{page:4,text:'O vapor se transforma em gotículas.'}]}
     }});
     assert.deepEqual(await send('Que processo é esse?'),{
+        source:'cloudflare',text:'Esse processo é a condensação.',questions:[]
+    });
+    assert.deepEqual(await send('Responda em formato nativo'),{
         source:'cloudflare',text:'Esse processo é a condensação.',questions:[]
     });
     await assert.rejects(send('cota'),{code:'AI_LIMIT'});
