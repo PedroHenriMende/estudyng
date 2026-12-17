@@ -7,7 +7,12 @@ const defaultPath = fileURLToPath(new URL('../data/estudyng.sqlite', import.meta
 
 function statements(prepare) {
     const findUser = prepare('SELECT id, name, email, role, password_salt, password_hash FROM users WHERE email=?');
-    const addUser = prepare('INSERT INTO users (id, name, email, password_salt, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id, name, email, role');
+    const addUser = prepare('INSERT INTO users (id, name, email, password_salt, password_hash, created_at, role, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id, name, email, role');
+    const saveVerification = prepare('INSERT INTO email_verifications (email,token_hash,expires_at,sent_at) VALUES (?,?,?,?) ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at WHERE email_verifications.sent_at<=? RETURNING email');
+    const findVerification = prepare('SELECT email FROM email_verifications WHERE token_hash=? AND expires_at>?');
+    const consumeVerification = prepare('DELETE FROM email_verifications WHERE token_hash=? AND expires_at>? RETURNING email');
+    const removeVerification = prepare('DELETE FROM email_verifications WHERE token_hash=?');
+    const expireVerifications = prepare('DELETE FROM email_verifications WHERE expires_at<=?');
     const addSession = prepare('INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at) VALUES (?, ?, ?, ?)');
     const removeSession = prepare('DELETE FROM sessions WHERE token_hash=?');
     const removeExpired = prepare('DELETE FROM sessions WHERE expires_at<=?');
@@ -26,8 +31,16 @@ function statements(prepare) {
         ' max(s.last_seen_at) AS "lastSeenAt" FROM users u LEFT JOIN sessions s ON s.user_id=u.id AND s.expires_at>?' +
         ' GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?'
     );
-    return { findUser, addUser, addSession, removeSession, removeExpired, findSession, touchSession, expireAttempts, hit, resetAttempts, accountStats, accountPage };
+    return { findUser, addUser, addSession, removeSession, removeExpired, findSession, touchSession, expireAttempts, hit, resetAttempts, accountStats, accountPage,
+        saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications };
 }
+
+const verificationSchema = `
+    CREATE TABLE IF NOT EXISTS email_verifications (
+        email TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, expires_at BIGINT NOT NULL, sent_at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS email_verifications_expiration ON email_verifications(expires_at);
+`;
 
 export function sqliteAuthStore(databasePath = defaultPath) {
     if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true });
@@ -47,7 +60,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
             'ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0;' +
             'CREATE INDEX sessions_user ON sessions(user_id); PRAGMA user_version=2'
         );
-        else if (version !== 2) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 2) db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER;' + verificationSchema + 'PRAGMA user_version=3');
+        else if (version !== 3) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -74,8 +88,9 @@ export function sqliteAuthStore(databasePath = defaultPath) {
     }
     return {
         ...store,
-        addAccount(fields, session) {
+        addAccount(fields, session, verification) {
             return transaction(() => {
+                if (verification && store.consumeVerification.get(verification,Date.now())?.email!==fields[2]) return null;
                 const user = store.addUser.get(...fields);
                 if (user && session) saveSession(user.id, session);
                 return user;
@@ -104,6 +119,8 @@ const postgresSchema = `
         bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires_at BIGINT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS auth_attempts_expiration ON auth_attempts(expires_at);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
+    ${verificationSchema}
 `;
 
 function postgresStatements(client) {
@@ -157,8 +174,9 @@ export async function postgresAuthStore(connectionString) {
 
     return {
         ...postgresStatements(pool),
-        addAccount: (fields, session) => transaction(async client => {
+        addAccount: (fields, session, verification) => transaction(async client => {
             const store = postgresStatements(client);
+            if (verification && (await store.consumeVerification.get(verification,Date.now()))?.email!==fields[2]) return null;
             const user = await store.addUser.get(...fields);
             if (user && session) await saveSession(store,user.id,session);
             return user;

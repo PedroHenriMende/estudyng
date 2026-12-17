@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { isIP } from 'node:net';
 import { promisify } from 'node:util';
 import { sqliteAuthStore, postgresAuthStore } from './auth-store.mjs';
+import { verificationMailer } from './email.mjs';
 
 const cookieName = 'estudyng_session';
 const sessionSeconds = 60 * 60 * 24 * 14;
@@ -12,9 +13,16 @@ const pageSize = 30;
 const dummySalt = randomBytes(16);
 const deriveKey = promisify(scrypt);
 const invalidCredentials = { status: 401, error: 'E-mail ou senha inválidos.' };
+const invalidVerification = { status:400, error:'Link de confirmação inválido, expirado ou já usado. Solicite um novo e-mail.' };
+const verificationLifetime = 30 * 60 * 1000;
+const verificationCooldown = 60 * 1000;
 
 function normalizeEmail(value) {
     return typeof value === 'string' ? value.trim().normalize('NFC').toLowerCase() : '';
+}
+
+function validEmail(email) {
+    return email.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 function sessionToken(req) {
@@ -36,15 +44,15 @@ async function hashPassword(password, salt) {
     return deriveKey(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
 }
 
-export function createAuth(databasePath) {
-    return buildAuth(sqliteAuthStore(databasePath));
+export function createAuth(databasePath, mailer = verificationMailer()) {
+    return buildAuth(sqliteAuthStore(databasePath),mailer);
 }
 
-export async function createPostgresAuth(connectionString) {
-    return buildAuth(await postgresAuthStore(connectionString));
+export async function createPostgresAuth(connectionString, mailer = verificationMailer()) {
+    return buildAuth(await postgresAuthStore(connectionString),mailer);
 }
 
-function buildAuth(store) {
+function buildAuth(store, mailer) {
     async function limit(req, purpose, email) {
         const now = Date.now();
         const ip = clientIP(req);
@@ -71,11 +79,11 @@ function buildAuth(store) {
             previousDigest:previous ? hashToken(previous) : undefined };
     }
 
-    async function createAccount(body, role, req) {
-        const email = normalizeEmail(body.email);
+    async function createAccount(body, role, req, verified) {
+        const email = verified?.email ?? normalizeEmail(body.email);
         const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
         const password = body.password;
-        if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        if (!validEmail(email)) {
             return { status: 400, error: 'Informe um e-mail válido.' };
         }
         if (name.length < 2 || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
@@ -90,11 +98,14 @@ function buildAuth(store) {
         const salt = randomBytes(16);
         const hash = await hashPassword(password, salt);
         const session = req ? newSession(req) : undefined;
-        const user = await store.addAccount([randomUUID(),name,email,salt,hash,Date.now(),role],session);
+        const now = Date.now();
+        const user = await store.addAccount([randomUUID(),name,email,salt,hash,now,role,verified ? now : null],session,verified?.digest);
+        if (!user && verified) return invalidVerification;
         return user ? {user,token:session?.token} : {status:409,error:'Já existe uma conta com esse e-mail.'};
     }
 
     return {
+        emailVerification: Boolean(mailer),
         close() { return store.close(); },
         async user(req) {
             const token = sessionToken(req);
@@ -122,7 +133,38 @@ function buildAuth(store) {
             return { totals, accounts, page, pages };
         },
         revoke,
-        register(req, body) { return createAccount(body, 'student', req); },
+        async requestEmail(req, body) {
+            if (!mailer?.available) return {status:503,error:'O envio de e-mail está indisponível. Tente novamente mais tarde.'};
+            const email = normalizeEmail(body.email);
+            if (!validEmail(email)) return {status:400,error:'Informe um e-mail válido.'};
+            const blocked = await limit(req,'verification',email);
+            if (blocked) return blocked;
+            const now = Date.now();
+            const addressLimit = await store.hit.get('verification:address:'+hashToken(email),now+2*verificationLifetime,4);
+            if (!addressLimit || await store.findUser.get(email)) return {status:202};
+            const token = randomBytes(32).toString('base64url');
+            const digest = hashToken(token);
+            await store.expireVerifications.run(now);
+            const reserved = await store.saveVerification.get(email,digest,now+verificationLifetime,now,now-verificationCooldown);
+            if (reserved) {
+                try { await mailer.send(email,token); }
+                catch {
+                    await store.removeVerification.run(digest);
+                    console.error('Não foi possível enviar a confirmação de e-mail.');
+                    return {status:503,error:'Não foi possível enviar a confirmação. Tente novamente mais tarde.'};
+                }
+            }
+            return {status:202};
+        },
+        async register(req, body) {
+            if (!mailer && body.verificationToken===undefined) return createAccount(body,'student',req);
+            const token = body.verificationToken;
+            if (typeof token!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return invalidVerification;
+            const digest = hashToken(token);
+            const verified = await store.findVerification.get(digest,Date.now());
+            if (!verified) return invalidVerification;
+            return createAccount(body,'student',req,{email:verified.email,digest});
+        },
         provisionManager(body) { return createAccount(body, 'manager'); },
         async login(req, body) {
             const email = normalizeEmail(body.email);

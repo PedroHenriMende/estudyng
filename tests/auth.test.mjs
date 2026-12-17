@@ -99,6 +99,31 @@ test('limita tentativas e emite cookie Secure com HTTPS configurado', async () =
     } finally { await close(app); }
 });
 
+test('cadastro exige link de e-mail válido e consome o token uma única vez', async () => {
+    const delivered=[];
+    const auth=createAuth(':memory:',{available:true,send:async(email,token)=>{delivered.push({email,token});}});
+    const app=createApp({auth,secureCookies:false});
+    const base=await listen(app);
+    try {
+        assert.deepEqual(await (await fetch(base+'/api/auth/session')).json(),{user:null,emailVerification:true});
+        assert.equal((await send(base,'register',registration)).status,400);
+        const requested=await send(base,'requestEmail',{email:credentials.email});
+        assert.equal(requested.status,202);
+        assert.deepEqual(await requested.json(),{ok:true});
+        assert.equal(delivered[0].email,'estudo@example.com');
+        assert.equal((await send(base,'login',credentials)).status,401);
+        assert.equal((await send(base,'requestEmail',{email:credentials.email})).status,202);
+        assert.equal(delivered.length,1);
+
+        const registered=await send(base,'register',{
+            ...registration,email:'outro@example.com',verificationToken:delivered[0].token
+        });
+        assert.equal(registered.status,201);
+        assert.equal((await registered.json()).user.email,'estudo@example.com');
+        assert.equal((await send(base,'register',{...registration,verificationToken:delivered[0].token})).status,400);
+    } finally { await close(app); }
+});
+
 test('aplica o perfil de aluno ao banco legado e mantém as sessões', async () => {
     const directory = mkdtempSync(join(tmpdir(),'estudyng-migration-test-'));
     const databasePath = join(directory,'accounts.sqlite');

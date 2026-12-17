@@ -34,8 +34,10 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
             const secure = secureCookies || Boolean(req.socket.encrypted);
             if (path==='/healthz' && req.method==='GET') return json(res,200,{ok:true});
             if (path.startsWith('/api/')) {
-                if (path==='/api/auth/session' && req.method==='GET') return json(res,200,{user:await auth.user(req)});
-                const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout)$/)?.[1];
+                if (path==='/api/auth/session' && req.method==='GET') return json(res,200,{
+                    user:await auth.user(req), ...(auth.emailVerification && {emailVerification:true})
+                });
+                const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail)$/)?.[1];
                 if (!authAction) {
                     const user = await auth.user(req);
                     if (!user) return json(res,401,{error:'Entre para continuar.'});
@@ -64,6 +66,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 if (authAction) {
                     const result = await auth[authAction](req,body);
                     if (result.error) return json(res,result.status,{error:result.error});
+                    if (authAction==='requestEmail') return json(res,202,{ok:true});
                     res.setHeader('Set-Cookie',sessionCookie(result.token,secure));
                     return json(res,authAction==='register'?201:200,{user:result.user});
                 }

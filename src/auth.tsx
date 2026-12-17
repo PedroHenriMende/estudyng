@@ -8,7 +8,7 @@ import { StudyHeroTexture, StudyLoader, useHeroPointer } from './design/study-mo
 import './auth.css';
 
 export type Account = { id: string; name: string; email: string; role: 'student' | 'manager' };
-type SessionResponse = { user: Account | null };
+type SessionResponse = { user: Account | null; emailVerification?:boolean };
 type Screen = 'checking' | 'unavailable' | 'ready';
 
 const studentLogin = '#/entrar';
@@ -16,7 +16,8 @@ const studentSignup = '#/cadastro';
 const managerLogin = '#/gerente/entrar';
 const managerHome = '#/gerente/painel';
 const isManagerPath = () => /^#\/gerente(?:\/|$)/.test(location.hash);
-const authPath = () => isManagerPath() ? managerLogin : location.hash === studentSignup ? studentSignup : studentLogin;
+const isSignup = (hash:string) => hash===studentSignup || hash.startsWith(studentSignup+'?');
+const authPath = () => isManagerPath() ? managerLogin : isSignup(location.hash) ? location.hash : studentLogin;
 const privateHome = '#/dashboard';
 const sessionChangeKey = 'estudyng.session.changed';
 
@@ -37,7 +38,8 @@ export function SessionGate({ children }: {
   const [user, setUser] = useState<Account | null>(null);
   const [version, setVersion] = useState(0);
   const [entry, setEntry] = useState(authPath);
-  const register = entry === studentSignup;
+  const [emailVerification,setEmailVerification]=useState(false);
+  const register = isSignup(entry);
   const manager = entry === managerLogin;
 
   useEffect(() => {
@@ -47,13 +49,14 @@ export function SessionGate({ children }: {
       if (!current) return;
       if (session.user) {
         if (session.user.role==='manager') replaceHash(managerHome);
-        else if (isManagerPath() || [studentLogin, studentSignup].includes(location.hash)) replaceHash(privateHome);
+        else if (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin) replaceHash(privateHome);
       } else {
         const target = authPath();
         replaceHash(target);
         setEntry(target);
       }
       setUser(session.user);
+      setEmailVerification(Boolean(session.emailVerification));
       setScreen('ready');
     }).catch(() => { if (current) setScreen('unavailable'); });
     return () => { current = false; };
@@ -70,7 +73,7 @@ export function SessionGate({ children }: {
     const switchRoute = () => {
       if (user) {
         if (user.role==='manager' && location.hash!==managerHome) replaceHash(managerHome);
-        else if (user.role==='student' && (isManagerPath() || [studentLogin, studentSignup].includes(location.hash))) location.hash = privateHome;
+        else if (user.role==='student' && (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin)) location.hash = privateHome;
       } else {
         const target = authPath();
         if (location.hash !== target) replaceHash(target);
@@ -144,7 +147,7 @@ export function SessionGate({ children }: {
   if (user?.role==='manager') return <ManagerDashboard accountMenu={<AccountMenu account={user} logout={logout}/>}/>;
   return user
     ? <StudyStorage.Provider value={'javalab.account.'+user.id+'.'} key={user.id}>{children(user, logout)}</StudyStorage.Provider>
-    : <AuthPage entry={entry} onSubmit={login}/>;
+    : <AuthPage entry={entry} emailVerification={emailVerification} onSubmit={login}/>;
 }
 
 function Brand() {
@@ -167,7 +170,7 @@ function PasswordField({ name, label, newPassword }: {name: string; label: strin
 
 type AuthSubmit = (fields: Record<string,string>)=>Promise<void>;
 
-function AuthPage({entry,onSubmit}: {entry:string; onSubmit:AuthSubmit}) {
+function AuthPage({entry,emailVerification,onSubmit}: {entry:string; emailVerification:boolean; onSubmit:AuthSubmit}) {
   const hero=useHeroPointer();
   const page=useRef<HTMLElement>(null);
   const lastEntry=useRef(entry);
@@ -186,52 +189,67 @@ function AuthPage({entry,onSubmit}: {entry:string; onSubmit:AuthSubmit}) {
         <Brand/>
         <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
       </aside>
-      <AuthForm key={entry} register={entry===studentSignup} manager={entry===managerLogin} onSubmit={onSubmit}/>
+      <AuthForm key={entry} register={isSignup(entry)} manager={entry===managerLogin} emailVerification={emailVerification}
+        token={isSignup(entry) ? new URLSearchParams(entry.slice(studentSignup.length)).get('confirmar') : null} onSubmit={onSubmit}/>
     </div>
   </main>;
 }
 
-function AuthForm({register,manager,onSubmit}: {register:boolean; manager:boolean; onSubmit:AuthSubmit}) {
+function AuthForm({register,manager,emailVerification,token,onSubmit}: {register:boolean; manager:boolean; emailVerification:boolean; token:string|null; onSubmit:AuthSubmit}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [sent,setSent]=useState(false);
   const inFlight=useRef(false);
+  const requestEmail=register && emailVerification && token===null;
+  const title=sent?'Confira sua caixa de entrada':token!==null?'Crie sua senha':register?'Crie sua conta de aluno':manager?'Acesso de gerente':'Entre como aluno';
+  const description=sent?'Se o endereço puder ser cadastrado, você receberá um link para continuar. Confira também o spam.':
+    requestEmail?'Informe seu e-mail para receber um link de confirmação.':token!==null?'Escolha seu nome e sua senha para concluir o cadastro.':
+    register?'Comece a estudar e acompanhe seu progresso.':manager?'Consulte as contas e as sessões do Estudyng.':'Retome seus estudos de onde parou.';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current) return;
     const values=Object.fromEntries(Array.from(new FormData(event.currentTarget),([name,value])=>[name,String(value)]));
     setError('');
-    if (register && values.password!==values.confirmation) {
+    if (register && !requestEmail && values.password!==values.confirmation) {
       setError('As senhas precisam ser iguais.');
       return;
     }
     inFlight.current=true;
     setBusy(true);
-    try { await onSubmit(values); }
+    try {
+      if (requestEmail) {
+        await api('auth/requestEmail',{email:values.email});
+        setSent(true);
+      } else await onSubmit(token===null?values:{...values,verificationToken:token});
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Não foi possível continuar. Tente novamente.'); }
     finally { inFlight.current=false;setBusy(false); }
   }
 
   return <section className="auth-pane" aria-labelledby="auth-title">
-        <nav className="auth-entry" aria-label="Tipo de acesso">
+        <nav className="auth-entry" aria-label="Tipo de acesso" data-role={manager?'manager':'student'}>
+          <span className="auth-entry-lens" aria-hidden="true"/>
           <a href={studentLogin} aria-current={!manager?'page':undefined}>Aluno</a>
           <a href={managerLogin} aria-current={manager?'page':undefined}>Gerente</a>
         </nav>
-        <h1 id="auth-title" tabIndex={-1}>{register?'Crie sua conta de aluno':manager?'Acesso de gerente':'Entre como aluno'}</h1>
-        <p>{register?'Comece a estudar e acompanhe seu progresso.':manager?'Consulte as contas e as sessões do Estudyng.':'Retome seus estudos de onde parou.'}</p>
+        <h1 id="auth-title" tabIndex={-1}>{title}</h1>
+        <p role={sent?'status':undefined}>{description}</p>
+        {sent ? <button className="auth-resend" type="button" onClick={()=>setSent(false)}>Usar outro e-mail ou reenviar</button> :
         <form className="auth-form" onSubmit={submit} aria-busy={busy}>
           <fieldset disabled={busy}>
-            {register&&<label className="auth-field">Nome<input name="name" autoComplete="name" minLength={2} maxLength={80} required placeholder="Seu nome"/></label>}
-            <label className="auth-field">E-mail<input name="email" type="email" autoComplete="email" maxLength={254} required placeholder="voce@exemplo.com"/></label>
-            <PasswordField name="password" label="Senha" newPassword={register}/>
-            {register&&<PasswordField name="confirmation" label="Confirmar senha" newPassword/>}
+            {register&&!requestEmail&&<label className="auth-field">Nome<input name="name" autoComplete="name" minLength={2} maxLength={80} required placeholder="Seu nome"/></label>}
+            {token===null&&<label className="auth-field">E-mail<input name="email" type="email" autoComplete="email" maxLength={254} required placeholder="voce@exemplo.com"/></label>}
+            {!requestEmail&&<PasswordField name="password" label="Senha" newPassword={register}/>}
+            {register&&!requestEmail&&<PasswordField name="confirmation" label="Confirmar senha" newPassword/>}
             {error&&<p className="auth-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit">
-              {busy?<><StudyLoader variant="dots"/> {register?'Criando conta…':'Entrando…'}</>
-                :<>{register?'Criar conta':'Entrar'} <ArrowRight size={18}/></>}
+              {busy?<><StudyLoader variant="dots"/> {requestEmail?'Enviando confirmação…':register?'Criando conta…':'Entrando…'}</>
+                :<>{requestEmail?'Enviar confirmação':register?'Criar conta':'Entrar'} <ArrowRight size={18}/></>}
             </button>
           </fieldset>
-        </form>
+        </form>}
+        {token!==null&&<p className="auth-switch"><a href={studentSignup}>Solicitar outro link</a></p>}
         {!manager&&<p className="auth-switch">{register?'Já tem conta?':'Ainda não tem conta?'}{' '}
           {busy ? <span>{register?'Entrar':'Criar conta'}</span>
             : <a href={register?'#/entrar':'#/cadastro'}>{register?'Entrar':'Criar conta'}</a>}
