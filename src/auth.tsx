@@ -3,8 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Eye, EyeOff, LogOut, UserRound } from 'lucide-react';
 import { api, localEdition, StudyStorage } from './state';
 import { ManagerDashboard } from './manager';
-import { StudyHeroTexture, useHeroPointer } from './design/study-motion';
-import { StudyGlobe } from './design/study-globe';
+import { useHeroPointer } from './design/study-motion';
 import { AccessGlass } from './design/access-glass';
 import { AuthDots, AuthLoadingBar } from './design/auth-loader';
 import { AccountAvatar, ProfileDialog } from './profile';
@@ -169,8 +168,8 @@ export function SessionGate({ children }: {
   return <StudyStorage.Provider value={'javalab.account.'+user.id+'.'} key={user.id}>{children(user, logout, setUser)}</StudyStorage.Provider>;
 }
 
-function Brand() {
-  return <span className="auth-brand"><span><BookOpen size={21} strokeWidth={2.2}/></span><b>estudyng<i>.</i></b></span>;
+function Brand({wordmarkOnly=false}:{wordmarkOnly?:boolean}) {
+  return <span className="auth-brand">{!wordmarkOnly&&<span><BookOpen size={21} strokeWidth={2.2}/></span>}<b>estudyng<i>.</i></b></span>;
 }
 
 function PasswordField({ name, label, newPassword }: {name: string; label: string; newPassword: boolean}) {
@@ -193,7 +192,6 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,onSubmit,
   entry:string; emailVerification:boolean; passwordRecovery:boolean; emailLogin:boolean; onSubmit:AuthSubmit; onRecovered:()=>void;
   onEmailLogin:(token:string)=>Promise<void>;
 }) {
-  const hero=useHeroPointer();
   const formGlass=useHeroPointer();
   const page=useRef<HTMLElement>(null);
   const lastEntry=useRef(entry);
@@ -209,12 +207,10 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,onSubmit,
 
   return <main className="auth-page" ref={page}>
     <div className="auth-layout">
-      <aside className="auth-visual" ref={hero} data-hero-motion aria-label="Estudyng">
-        <div className="auth-aurora" aria-hidden="true"/>
-        <StudyHeroTexture/>
-        <Brand/>
+      <aside className="auth-visual" aria-label="Estudyng">
+        <div className="auth-aurora" aria-hidden="true"><i/><i/><i/></div>
+        <Brand wordmarkOnly/>
         <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
-        <StudyGlobe/>
       </aside>
       <section className="auth-pane" ref={formGlass} data-hero-motion aria-labelledby="auth-title">
         {!recovery&&!byEmail&&<AccessGlass manager={manager} studentHref={studentLogin} managerHref={managerLogin}/>}

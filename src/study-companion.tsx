@@ -1,42 +1,100 @@
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
-import { ArrowRight, Bot, ChevronLeft, ChevronRight, Pause, Play, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, FormEvent, PointerEvent } from 'react';
+import { ArrowRight, BookOpen, Bot, ChevronLeft, ChevronRight, Gamepad2, GraduationCap, Layers3, Pause, Play, Presentation, X } from 'lucide-react';
 import { designImage } from './design/design-assets';
 import type { StudyProject, StudySession } from './study-types';
 
 const art=['gadget-03.webp','p1.webp','reel.webp','gadget-07.webp','head.webp','console.webp'];
+const spaces=[
+  {id:'tutor',title:'Tutor de estudos',context:'Conversa guiada',description:'Tire dúvidas e transforme explicações em prática.',href:'#/dashboard/tutor',label:'Abrir tutor',icon:BookOpen},
+  {id:'tracks',title:'Projetos e trilhas',context:'Organização dos estudos',description:'Reúna temas, etapas e conversas em um projeto.',href:'#/dashboard/projetos',label:'Abrir trilhas',icon:Layers3},
+  {id:'materials',title:'Materiais',context:'Criação com IA',description:'Crie slides e guias a partir das suas fontes.',href:'#/materiais',label:'Abrir materiais',icon:Presentation},
+  {id:'teacher',title:'Professor',context:'Planejamento de aulas',description:'Monte avaliações e revise o gabarito antes de aplicar.',href:'#/professor',label:'Abrir estúdio',icon:GraduationCap},
+  {id:'games',title:'Jogos',context:'Pausa de estudo',description:'Embarque na Expedição ou escolha um minijogo.',href:'#/jogos',label:'Abrir jogos',icon:Gamepad2}
+] as const;
+
 export function StudyPanorama({projects,sessions}:{projects:StudyProject[];sessions:StudySession[]}) {
-  const [index,setIndex]=useState(0),[paused,setPaused]=useState(false),[focused,setFocused]=useState(false);
+  const [index,setIndex]=useState(0),[paused,setPaused]=useState(false),[hovered,setHovered]=useState(false),[focused,setFocused]=useState(false),[drag,setDrag]=useState(0);
   const [reduced,setReduced]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const cards=[...projects.map(project=>({id:project.id,title:project.title,description:project.goal,
+  const gesture=useRef<{id:number;x:number;y:number;active:boolean}|null>(null);
+  const wasDragged=useRef(false);
+  const cards=[...projects.slice(0,12).map(project=>({id:project.id,title:project.title,description:project.goal,icon:Layers3,
     context:`${project.steps.filter(step=>step.done).length} de ${project.steps.length} etapas concluídas`,href:'#/dashboard/projetos/'+project.id,label:'Retomar trilha'})),
   ...sessions.filter(session=>!session.projectId).slice(0,8).map(session=>({id:session.id,title:session.title,description:'',
-    context:'Conversa de estudo',href:'#/dashboard/tutor/'+session.id,label:'Retomar conversa'}))];
-  const current=cards.length?index%cards.length:0;
+    context:'Conversa de estudo',href:'#/dashboard/tutor/'+session.id,label:'Retomar conversa',icon:BookOpen})),...spaces];
+  const length=cards.length;
+  const current=(index%length+length)%length;
   useEffect(()=>{
     const media=matchMedia('(prefers-reduced-motion: reduce)');
     const change=()=>setReduced(media.matches);
     media.addEventListener('change',change);return()=>media.removeEventListener('change',change);
   },[]);
   useEffect(()=>{
-    if(cards.length<2||paused||focused||reduced)return;
-    const timer=window.setInterval(()=>{if(!document.hidden)setIndex(index=>index+1);},6200);
+    if(paused||focused||hovered||reduced)return;
+    const timer=window.setInterval(()=>{if(!document.hidden&&!gesture.current)setIndex(index=>index+1);},6200);
     return()=>window.clearInterval(timer);
-  },[cards.length,paused,focused,reduced]);
-  if (!cards.length) return <section className="panorama-empty"><div><h2>Seu panorama de estudos</h2><p>Suas trilhas e conversas aparecerão aqui.</p></div><a href="#/dashboard/projetos" className="btn">Criar uma trilha <ArrowRight size={16}/></a></section>;
+  },[length,paused,focused,hovered,reduced]);
+
+  const move=(direction:number)=>setIndex(value=>value+direction);
+
+  function pointerDown(event:PointerEvent<HTMLDivElement>) {
+    if(!event.isPrimary||event.button!==0)return;
+    wasDragged.current=false;
+    gesture.current={id:event.pointerId,x:event.clientX,y:event.clientY,active:false};
+  }
+  function pointerMove(event:PointerEvent<HTMLDivElement>) {
+    const start=gesture.current;
+    if(!start||event.pointerId!==start.id)return;
+    const x=event.clientX-start.x,y=event.clientY-start.y;
+    if(!start.active) {
+      if(Math.abs(x)<8||Math.abs(y)>Math.abs(x))return;
+      start.active=true;wasDragged.current=true;event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    if(!reduced)setDrag(Math.max(-.72,Math.min(.72,x/190)));
+  }
+  function pointerEnd(event:PointerEvent<HTMLDivElement>,cancelled=false) {
+    const start=gesture.current;
+    if(!start||event.pointerId!==start.id)return;
+    const delta=event.clientX-start.x;
+    if(!cancelled&&start.active&&Math.abs(delta)>30)move(delta<0?1:-1);
+    gesture.current=null;setDrag(0);
+  }
   const card=cards[current];
-  return <section className="study-panorama" aria-label="Panorama de estudos" onPointerEnter={()=>setFocused(true)} onPointerLeave={()=>setFocused(false)}
+  return <section className="study-panorama study-orbit" aria-labelledby="orbit-heading" onPointerEnter={event=>{if(event.pointerType==='mouse')setHovered(true);}}
+    onPointerLeave={()=>setHovered(false)}
     onFocus={()=>setFocused(true)} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setFocused(false);}}>
-    <header><h2>Seu panorama de estudos</h2>{cards.length>1&&<div className="panorama-controls">
-      <button className="btn" aria-label="Item anterior" onClick={()=>setIndex((current+cards.length-1)%cards.length)}><ChevronLeft size={18}/></button>
+    <header><h1 id="orbit-heading">Seu panorama de estudos</h1><div className="panorama-controls">
+      <button className="btn" aria-label="Item anterior" onClick={()=>move(-1)}><ChevronLeft size={18}/></button>
       {!reduced&&<button className="btn" aria-label={paused?'Ativar reprodução automática':'Pausar carrossel'} onClick={()=>setPaused(value=>!value)}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}
-      <button className="btn" aria-label="Próximo item" onClick={()=>setIndex(current+1)}><ChevronRight size={18}/></button>
-    </div>}</header>
-    <article className="panorama-card" key={card.id}>
-      <img src={designImage(art[current%art.length])} loading="lazy" alt=""/>
-      <div><p className="panorama-progress">{card.context}</p><h3>{card.title}</h3>{card.description&&<p>{card.description}</p>}
-        <a className="btn" href={card.href}>{card.label} <ArrowRight size={16}/></a></div>
-    </article>
+      <button className="btn" aria-label="Próximo item" onClick={()=>move(1)}><ChevronRight size={18}/></button>
+    </div></header>
+    <div className="orbit-stage" role="group" tabIndex={0} aria-label="Telas em órbita. Arraste ou use as setas para girar."
+      data-dragging={drag!==0} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd}
+      onPointerCancel={event=>pointerEnd(event,true)} onLostPointerCapture={event=>pointerEnd(event,true)}
+      onClickCapture={event=>{if(wasDragged.current){event.preventDefault();event.stopPropagation();wasDragged.current=false;}}}
+      onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();move(event.key==='ArrowLeft'?-1:1);}}}>
+      {cards.map((item,i)=>{
+        const offset=(i-current+length)%length;
+        const arc=offset>length/2?offset-length:offset;
+        const depth=Math.abs(arc+drag);
+        const shown=Math.abs(arc)<=2;
+        const style={'--orbit-x':`${(arc+drag)*57}%`,'--orbit-y':`${depth*depth*5}px`,'--orbit-z':`${-depth*96}px`,
+          '--orbit-angle':`${(arc+drag)*-20}deg`,'--orbit-scale':Math.max(.72,1-depth*.065),
+          '--orbit-opacity':shown?Math.max(.34,1-depth*.26):0,zIndex:Math.max(0,10-Math.round(depth*2))} as CSSProperties;
+        return <button type="button" key={item.id} style={style} className="orbit-screen" tabIndex={-1} disabled={!shown}
+          aria-label={'Trazer à frente: '+item.title} data-current={arc===0} data-edge={Math.abs(arc)>=2}
+          onClick={()=>move(arc)}>
+          <span className="orbit-window" aria-hidden="true"><i/><i/><i/></span>
+          <span className="orbit-preview" aria-hidden="true"><img src={designImage(art[i%art.length])} alt="" draggable={false}/>
+            <span className="orbit-screen-copy"><item.icon size={22}/><small>{item.context}</small><strong>{item.title}</strong></span>
+            <span className="orbit-screen-skeleton"><i/><i/><i/></span></span>
+        </button>;
+      })}
+    </div>
+    <div className="orbit-caption" key={card.id} aria-live={focused?'polite':'off'}>
+      <div><h2>{card.title}</h2><p>{card.description||card.context}</p></div>
+      <a className="studio-start" href={card.href}>{card.label} <ArrowRight size={16}/></a>
+    </div>
   </section>;
 }
 

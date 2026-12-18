@@ -33,10 +33,10 @@
   color: #fff;
 }
 .studio-hero-copy {padding: 40px 54px; width: min(100%, 560px)}
-.studio-hero h1 {font-size: clamp(52px, 6.1vw, 83px); font-weight: 745; letter-spacing: -.07em; line-height: .94}
-.studio-hero h1 span {display:block;clip-path:inset(-12% 0 -22%);animation:title-reveal .42s cubic-bezier(.2,.7,.3,1) backwards}
-.studio-hero h1 span + span {animation-delay:65ms}
-.studio-hero h1 b {color:#d9fb68}
+.studio-hero h2 {font-size: clamp(52px, 6.1vw, 83px); font-weight: 745; letter-spacing: -.07em; line-height: .94}
+.studio-hero h2 span {display:block;clip-path:inset(-12% 0 -22%);animation:title-reveal .42s cubic-bezier(.2,.7,.3,1) backwards}
+.studio-hero h2 span + span {animation-delay:65ms}
+.studio-hero h2 b {color:#d9fb68}
 .studio-hero p {margin-top: 20px; color: #e6efdb; font-size: 15px; max-width: 355px; line-height: 1.55}
 @keyframes title-reveal {from {clip-path:inset(-12% 0 100%);opacity:.4;translate:0 9px} to {clip-path:inset(-12% 0 -22%);opacity:1;translate:0 0}}
 .studio-hero-art {
@@ -294,7 +294,7 @@
 @media (max-width: 520px) {
   .studio-hero {display: block; min-height: 390px; border-radius: 20px}
   .studio-hero-copy {padding: 22px 19px}
-  .studio-hero h1 {font-size: clamp(42px, 12vw, 65px)}
+  .studio-hero h2 {font-size: clamp(42px, 12vw, 65px)}
   .studio-hero p {margin-top: 13px; font-size: 13px; max-width: 285px}
   .studio-start {margin-top: 12px; padding: 8px 12px}
   .studio-hero-art {top:36%}

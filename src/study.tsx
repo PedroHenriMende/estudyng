@@ -328,11 +328,12 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   }
 
   return <div className="studio" ref={studio}>
+    {homePage&&<StudyPanorama projects={workspace.items} sessions={history.items}/>}
     <section ref={hero} className="studio-hero" data-hero-motion aria-labelledby="studio-title" hidden={!homePage}>
       <StudyWaves/>
       <StudyHeroTexture/>
       <div className="studio-hero-copy">
-        <h1 id="studio-title"><span>O que vamos</span><span>estudar hoje<b>?</b></span></h1>
+        <h2 id="studio-title"><span>O que vamos</span><span>estudar hoje<b>?</b></span></h2>
         <p>Converse com a IA, estude a partir de seus PDFs ou monte uma trilha para a sua próxima prova.</p>
         <div className="studio-hero-actions">
           <a className="studio-start" href="#/dashboard/tutor">Começar a estudar <ArrowRight size={17}/></a>
@@ -351,7 +352,6 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
       <a href="#/dashboard/materias"><BookOpen size={16}/> Matérias</a>
       <a href="#/materiais"><ClipboardList size={16}/> Gerar material</a>
     </nav>
-    {homePage&&<StudyPanorama projects={workspace.items} sessions={history.items}/>}
 
     <div className="studio-workspace" hidden={!workspacePage}>
       <section className="study-main" aria-labelledby="study-title" data-study-reveal>

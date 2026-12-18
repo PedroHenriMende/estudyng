@@ -6,8 +6,8 @@
     to {opacity:1;translate:0 0;clip-path:inset(0 round 17px)}
   }
 
-  .studio .studio-hero h1 span {animation-duration:.67s}
-  .studio .studio-hero h1 span+span {animation-delay:.11s}
+  .studio .studio-hero h2 span {animation-duration:.67s}
+  .studio .studio-hero h2 span+span {animation-delay:.11s}
   .studio-hero-copy > p,.studio-hero-actions {animation:study-rise .52s cubic-bezier(.18,.75,.23,1) .15s backwards}
   .studio-hero-actions {animation-delay:.23s}
   .studio .studio-hero-art {animation:study-cover-in .9s cubic-bezier(.2,.75,.24,1) both}

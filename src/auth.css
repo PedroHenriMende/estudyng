@@ -8,14 +8,19 @@
   min-height:clamp(485px,74svh,640px);position:relative;isolation:isolate;overflow:hidden;
   display:flex;flex-direction:column;justify-content:space-between;padding:clamp(24px,4vw,49px);
   border:1px solid #8db96f88;border-radius:28px;color:#f7fbee;
-  background:radial-gradient(ellipse at 81% 47%,#4c7157,transparent 68%),linear-gradient(146deg,#102123,#1b3b2a 58%,#102720);
+  background:linear-gradient(148deg,#0b2117,#1b462a 63%,#112a1c);
   box-shadow:0 19px 45px #132a1836;
 }
-.auth-aurora {position:absolute;inset:-35%;z-index:-1;pointer-events:none;opacity:.73;transform:rotate(-19deg);
-  background:radial-gradient(ellipse 42% 15% at 65% 41%,#a5e99667,transparent 100%),
-    radial-gradient(ellipse 57% 19% at 35% 62%,#45b79d58,transparent 100%),
-    radial-gradient(ellipse 38% 18% at 76% 68%,#bed46b39,transparent 100%);}
-.auth-visual .studio-hero-dots {mask-image:radial-gradient(ellipse 62% 43% at 87% 30%,#000,transparent 80%)}
+.auth-aurora {position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.auth-aurora::after {content:'';position:absolute;inset:0;background:linear-gradient(90deg,#0a2216bb,transparent 75%);pointer-events:none}
+.auth-aurora i {
+  position:absolute;width:160%;height:68%;inset:9% auto auto -22%;border-radius:45%;rotate:-24deg;filter:blur(12px);
+  background:radial-gradient(ellipse closest-side at 59% 49%,#bde96aac,#62ae52a6 28%,#2b724dc0 53%,transparent 100%);
+}
+.auth-aurora i:nth-child(2) {inset:37% auto auto -6%;rotate:-18deg;filter:blur(17px);opacity:.84;
+  background:radial-gradient(ellipse closest-side at 50% 48%,#68bb57b9,#27774ca8 40%,#16462f60 70%,transparent 100%)}
+.auth-aurora i:nth-child(3) {inset:-18% auto auto 2%;rotate:15deg;opacity:.72;
+  background:radial-gradient(ellipse closest-side at 49% 47%,#a7e57c80,#418c51aa 41%,transparent 100%)}
 .auth-brand {display:inline-flex;align-items:center;gap:9px;align-self:flex-start}
 .auth-brand>span {display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:#d9fa70;color:#172413}
 .auth-brand b {font-size:26px;font-weight:785;letter-spacing:-.075em}
@@ -24,9 +29,6 @@
 .auth-visual p {font-size:clamp(44px,5.8vw,80px);font-weight:775;line-height:.96;letter-spacing:-.078em;pointer-events:none}
 .auth-visual p span {display:block}
 .auth-visual p em,.auth-visual .auth-brand i {font-style:normal;color:#d9fb68}
-.auth-visual .study-globe {width:min(66%,365px);inset:43% 5% auto auto;translate:0 -50%}
-.auth-visual .study-globe-controls {inset-block-end:2%}
-.auth-visual .study-globe-controls button:focus-visible {outline-color:#d9fb68}
 .auth-pane {
   width:100%;padding:clamp(22px,3.6vw,51px);border:1px solid #c7d9b9;border-radius:28px;
   position:relative;isolation:isolate;
@@ -108,26 +110,24 @@
   .auth-layout {grid-template-columns:minmax(0,1fr);gap:14px;max-width:500px}
   .auth-visual {
     min-height:138px;padding:14px 16px;gap:6px 8px;border-radius:19px;box-shadow:0 8px 22px #132a182c;
-    display:grid;grid-template-columns:minmax(0,1fr) clamp(92px,25vw,136px);grid-template-rows:auto 1fr;align-items:center;
+    display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;align-items:end;
   }
   .auth-visual>.auth-brand {grid-column:1;grid-row:1}
   .auth-visual>.auth-brand>span {width:32px;height:32px}
   .auth-visual>.auth-brand b {font-size:23px}
   .auth-visual p {font-size:21px;line-height:1.1;letter-spacing:-.045em}
   .auth-visual p span {display:inline-block}
-  .auth-visual .study-globe {position:relative;grid-column:2;grid-row:1 / span 2;inset:auto;translate:none;width:100%;aspect-ratio:auto}
-  .auth-visual .study-globe-controls {position:relative;inset:auto;width:max-content;translate:none;margin:-5px auto 0;gap:0}
-  .auth-visual .study-globe-controls button {width:27px;height:27px}
-  .auth-visual .studio-hero-dots {mask-image:radial-gradient(ellipse 46% 65% at 86% 42%,#000,transparent 90%)}
   .auth-pane {padding:21px 18px;border-radius:19px}
   .auth-form {margin-top:16px}
   .account-menu summary span {max-width:65px}
 }
 @media(prefers-reduced-motion:no-preference) {
-  .auth-aurora {animation:auth-aurora-flow 12s ease-in-out infinite alternate}
+  .auth-aurora i {animation:auth-aurora-flow 11s ease-in-out infinite alternate}
+  .auth-aurora i:nth-child(2) {animation-duration:14s;animation-direction:alternate-reverse}
+  .auth-aurora i:nth-child(3) {animation-duration:17s;animation-delay:-4s}
   .auth-visual>.auth-brand {animation:auth-form-enter .4s cubic-bezier(.18,.75,.23,1) backwards}
   .auth-visual>p {animation:auth-form-enter .5s cubic-bezier(.18,.75,.23,1) .08s backwards}
-  @keyframes auth-aurora-flow {to {transform:translate(9%,-5%) rotate(-13deg) scale(1.11);opacity:1}}
+  @keyframes auth-aurora-flow {to {transform:translate(-9%,14%) rotate(13deg) scale(1.11)}}
   .auth-pane,.auth-check-card {animation:study-rise .38s cubic-bezier(.18,.75,.23,1) backwards}
   .auth-form-content {animation:auth-form-enter .26s cubic-bezier(.22,.72,.32,1) backwards}
   .auth-entry a,.auth-entry a svg {transition:color .19s,scale .24s cubic-bezier(.22,.72,.32,1)}
