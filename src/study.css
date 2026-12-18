@@ -76,38 +76,6 @@
 .studio-status i {width: 7px; height: 7px; border-radius: 50%; background: #649527}
 .studio-section-heading .study-active-project {margin:4px 0 0;color:var(--soft);font-size:12px;overflow-wrap:anywhere}
 .study-research-query {display:inline-flex;align-items:center;gap:6px;margin-top:8px;color:var(--accent);font-size:12px}
-.studio .study-games-heading {position:relative;isolation:isolate;min-height:112px;overflow:hidden;border-radius:14px;padding:16px;color:#f5ffe9;background:radial-gradient(ellipse at 81% 33%,#658d36,#293c22 52%,#1c2a1a 80%)}
-.studio .study-games-heading img {position:absolute;inset-inline-end:10px;inset-block:0;object-fit:contain;z-index:-1;filter:saturate(.75);opacity:.8}
-@media (prefers-reduced-motion:no-preference) {
-  .studio .study-games-heading img {animation:surface-enter .28s ease-out both}
-}
-.studio .arcade-stage {
-  min-height:clamp(142px,23vw,228px);
-  padding:clamp(18px,4vw,38px);
-  background:radial-gradient(ellipse at 77% 41%,#5d833a,#2b4328 44%,#14271f 74%);
-}
-.arcade-stage::before,.arcade-stage::after {content:'';position:absolute;inset:0;pointer-events:none;z-index:-1}
-.arcade-stage::before {
-  background:radial-gradient(circle,#c8ef816b 0 1px,transparent 1.5px) 0 0/7px 7px;
-  mask-image:radial-gradient(ellipse at 78% 50%,#000,transparent 67%);
-}
-.arcade-stage::after {
-  opacity:.58;
-  background:radial-gradient(ellipse at var(--hero-light-x,77%) var(--hero-light-y,45%),#c9fb7673,transparent 49%);
-  mix-blend-mode:screen;
-}
-.arcade-stage-copy {display:grid;justify-items:start;gap:6px;z-index:1;text-shadow:0 2px 16px #0b1d16}
-.arcade-stage-copy h2 {font-size:clamp(25px,4vw,46px);line-height:1.03}
-.arcade-stage-copy p {color:#e4efcd;font-size:clamp(13px,2vw,16px);font-weight:600}
-.studio .arcade-stage img {inset-inline-end:clamp(8px,8%,100px);width:clamp(105px,30vw,340px);height:100%;opacity:.85}
-.arcade-menu {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(110px,40%),1fr));gap:6px}
-.arcade-menu button {
-  display:flex;align-items:center;justify-content:center;gap:7px;min-height:45px;padding:8px 5px;
-  border-radius:11px;border:1px solid var(--line);background:var(--wash);color:var(--ink);font-size:12px;font-weight:650;
-}
-.arcade-menu button svg {flex:none;color:var(--accent)}
-.arcade-menu button[aria-pressed=true] {box-shadow:inset 0 1px 0 #ebffad55;border-color:var(--accent);background:var(--tint)}
-.arcade-menu button:hover {border-color:var(--accent)}
 .studio-play svg {flex:none}
 .tic-board,.checkers-board,.snake-board {display:grid;width:min(100%,390px);aspect-ratio:1;overflow:hidden;border:1px solid var(--line);border-radius:14px}
 .tic-board {grid-template-columns:repeat(3,1fr);width:min(100%,300px);gap:4px;padding:4px;background:var(--line)}
@@ -138,11 +106,6 @@
 .question-review {display:grid;gap:7px;justify-items:start}
 .study-question .question-explain {width:auto;color:var(--accent)}
 .question-ai-answer {white-space:pre-wrap;border-inline-start:2px solid var(--accent);padding-inline-start:10px;overflow-wrap:anywhere}
-@media (prefers-reduced-motion:no-preference) {
-  .arcade-stage img {translate:var(--hero-shift-x,0) var(--hero-shift-y,0);transition:translate .22s ease}
-  .arcade-menu button {transition:background .2s,border-color .2s,translate .2s}
-  .arcade-menu button:hover {translate:0 -2px}
-}
 @media (prefers-reduced-motion:reduce) {
   .studio .game-panel {animation:none}
 }
@@ -265,9 +228,6 @@
 .studio-sessions .studio-subject-list button:hover {border-color:var(--accent);background:var(--tint)}
 .studio-subject-list button svg {transition:translate .18s ease}
 .studio-subject-list button:hover svg {translate:3px 0}
-.study-games {margin-top:24px;padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:21px;background:var(--canvas);scroll-margin-top:105px}
-.study-games-heading {display:flex;align-items:center;gap:9px;margin-bottom:14px}
-.study-games-heading h2 {font-size:22px;letter-spacing:-.04em}
 .game-panel {margin-top:12px;max-width:780px;display:grid;justify-items:start;gap:8px}
 .game-panel:not([hidden]) {animation:surface-enter .18s ease-out}
 .game-panel .study-question {margin-top:0;width:100%}

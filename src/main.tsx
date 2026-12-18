@@ -5,7 +5,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Boxe
 import type { LucideIcon } from 'lucide-react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
-import { api, completed, daysToExam, diagnosis, examScore, initial, latestError, localEdition, localJavaNotice, statusNames, todayDate, useStored } from './state';
+import { api, completed, daysToExam, diagnosis, initial, latestError, localEdition, localJavaNotice, statusNames, todayDate, useStored } from './state';
 import type { Attempt, Diagram, Exercise, Files, Grade, Progress } from './state';
 import { exams, fragments, groups, lessonDiagrams, lessons, modules, plan } from './content';
 import { Hints, WorkspaceEditor } from './editor';
@@ -14,6 +14,8 @@ import './styles.css';
 import { StudyStudio } from './study';
 import { MaterialStudio } from './material-studio';
 import { StudyRobot } from './study-companion';
+import { ProgressDashboard } from './progress-dashboard';
+import { StudyIntro } from './design/study-intro';
 import { AccountMenu, SessionGate } from './auth';
 import { ExperienceIndex, ExperienceScene, ProPage, experiences } from './design/experiences';
 import './design/site-motion.css';
@@ -353,41 +355,6 @@ function Plan({progress,exercises}:{progress:Progress;exercises:Exercise[]}) {
   </>;
 }
 
-function Performance({progress,exercises}:{progress:Progress;exercises:Exercise[]}) {
-  const done=completed(progress).size;
-  const gradedExams=progress.exams.filter(exam=>!exam.localProjects);
-  const average=gradedExams.length?gradedExams.reduce((s,e)=>s+e.score,0)/gradedExams.length:0;
-  const pass=progress.attempts.length?Math.round(100*progress.attempts.filter(a=>a.passed===a.total).length/progress.attempts.length):0;
-  const prep=Math.round(25*progress.lessons.length/lessonCount+45*done/60+30*average/10);
-  const problems=Object.entries(progress.attempts.filter(a=>a.passed<a.total).reduce<Record<string,number>>((obj,a)=>{
-    const name=diagnosis(latestError(a),a.results.find(r=>r.status!=='pass')?.status||'').topic;obj[name]=(obj[name]||0)+1;return obj;
-  },{})).sort((a,b)=>b[1]-a[1]);
-  const recommended=exercises.find(ex=>ex.id===progress.attempts.find(a=>a.passed<a.total)?.id);
-  return <><Header title="Meu desempenho" description="Veja o progresso calculado a partir das aulas, entregas e simulados registrados neste navegador."/>
-    <div className="stats">{[
-      ['Preparação estimada',prep+'%','25% aulas · 45% exercícios · 30% simulados'],
-      ['Exercícios concluídos',done+' / 60',`${60-done} pendentes`],
-      ['Taxa de aprovação',progress.attempts.length?pass+'%':'—',`${progress.attempts.length} tentativas corrigidas`],
-      ['Média dos simulados',gradedExams.length?average.toFixed(1).replace('.',','):'—',`${Math.floor(progress.seconds/60)} min de estudo ativo`]
-    ].map(([label,value,note])=><div className="panel pad" key={label}><span className="muted">{label}</span><div className="stat-value">{value}</div><small>{note}</small></div>)}</div>
-    <div className="two-column">
-     <div className="panel pad prose"><h2>Progresso por módulo</h2>
-     {modules.map((m,idx)=>{
-       const total=lessons[idx].length, finished=lessons[idx].filter(l=>progress.lessons.includes(l.id)).length;
-       const relevant=exercises.filter(ex=>ex.module===idx);
-       return <div key={m.slug} className="performance-row"><div className="inline split"><b>{m.title}</b><span className="muted">{finished}/{total} aulas{relevant.length>0&&' · '+relevant.filter(ex=>completed(progress).has(ex.id)).length+'/'+relevant.length+' exercícios'}</span></div><Bar label={m.title} value={Math.round(100*finished/total)}/></div>;
-     })}<h3>Evolução nas últimas entregas</h3>
-      {!progress.attempts.length?<p className="muted">A evolução aparece após sua primeira entrega.</p>:<div className="evolution">{progress.attempts.slice(0,12).reverse().map(a=><div key={a.at} title={a.passed+'/'+a.total+' testes'}><span style={{height:Math.max(4,100*a.passed/a.total)+'%'}}/><small>{todayDate.format(a.at).slice(0,5)}</small></div>)}</div>}
-     </div>
-     <div className="panel pad prose"><h2>Prioridades de revisão</h2>
-      {problems.length?<ul>{problems.map(([topic,count])=><li key={topic}>{topic} · {count} {count===1?'registro':'registros'}</li>)}</ul>:<p className="muted">As dificuldades serão identificadas nas próximas entregas.</p>}
-      {recommended&&<a className="btn" href={href('exercicios/'+recommended.id)}>Revisar {recommended.title} <ArrowRight size={15}/></a>}
-      <h3>Histórico de simulados</h3>{progress.exams.length?progress.exams.map(e=><p key={e.at}>{e.name} · {examScore(e)} · {todayDate.format(e.at)}</p>):<p className="muted">Nenhum simulado entregue.</p>}
-     </div>
-    </div>
-  </>;
-}
-
 function App({ account, logout, onProfile }: {account?: Account; logout?: () => Promise<void>;onProfile?:(account:Account)=>void}) {
   const [path,setPath]=useState(route);
   const [theme,setTheme]=useStored<'dark'|'light'>('theme','light');
@@ -403,6 +370,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
   const query=new URLSearchParams(path.split('?')[1]??'');
   const examLocked=Boolean(progress.exam);
   const activePage=examLocked?'simulados':page;
+  const arcade=activePage==='jogos'||(activePage==='dashboard'&&id==='minijogos');
   const scene=activePage==='experiencias' ? experiences.find(item=>item.id===id) : undefined;
   const isPractice=page==='exercicios'||page==='uml'||page==='papel';
   const exercise=catalog.find(x=>x.id===id);
@@ -490,7 +458,8 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
       }
     }}><Icon size={17} strokeWidth={1.8}/><span>{label}</span></a>;
   };
-  return <div className={'shell'+(activePage==='dashboard'?' studio-shell':'')+(scene?' scene-shell':'')}>
+  return <div className={'shell'+(activePage==='dashboard'?' studio-shell':'')+(scene?' scene-shell':'')+(arcade?' arcade-shell':'')}>
+    <StudyIntro active={activePage==='dashboard'&&!id}/>
     <header className="topbar">
       <div className="topbar-inner">
         <a className="brand" href={href('dashboard')} aria-disabled={examLocked||undefined} onClick={e=>{if(examLocked)e.preventDefault();}}><span className="brand-icon"><BookOpen size={20} strokeWidth={2.1}/></span><b>estudyng<span>.</span></b></a>
@@ -557,7 +526,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
         {page==='tutor'&&<Review key="tutor" progress={progress} exercises={catalog} tutor/>}
         {page==='consulta'&&<Consultation progress={progress}/>}
         {page==='plano'&&<Plan exercises={catalog} progress={progress}/>}
-        {page==='desempenho'&&<Performance progress={progress} exercises={catalog}/>}
+        {page==='desempenho'&&<ProgressDashboard progress={progress} exercises={catalog}/>}
         {page==='experiencias'&&(scene?<ExperienceScene id={scene.id}/>:<ExperienceIndex progress={progress}/>)}
         {page==='pro'&&<ProPage/>}
         {(page==='materiais'||page==='professor')&&<MaterialStudio teacher={page==='professor'} account={account} onAccount={onProfile}
@@ -568,7 +537,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
       </div>
       <footer className="page-footer"><span>Estudyng</span>{activePage==='java'&&<span>Material de Backend Java <b>·</b> SENAI Ribeirão Preto</span>}</footer>
     </main>
-    {account?.role==='student'&&!examLocked&&<StudyRobot/>}
+    {account?.role==='student'&&!examLocked&&!arcade&&<StudyRobot/>}
   </div>;
 }
 

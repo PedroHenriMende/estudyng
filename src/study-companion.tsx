@@ -63,7 +63,7 @@ export function StudyPanorama({projects,sessions}:{projects:StudyProject[];sessi
   return <section className="study-panorama study-orbit" aria-labelledby="orbit-heading" onPointerEnter={event=>{if(event.pointerType==='mouse')setHovered(true);}}
     onPointerLeave={()=>setHovered(false)}
     onFocus={()=>setFocused(true)} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setFocused(false);}}>
-    <header><h1 id="orbit-heading">Seu panorama de estudos</h1><div className="panorama-controls">
+    <header><div><p className="orbit-credit">Estudyng · Criado por Pedro</p><h1 id="orbit-heading">Seu panorama de estudos</h1></div><div className="panorama-controls">
       <button className="btn" aria-label="Item anterior" onClick={()=>move(-1)}><ChevronLeft size={18}/></button>
       {!reduced&&<button className="btn" aria-label={paused?'Ativar reprodução automática':'Pausar carrossel'} onClick={()=>setPaused(value=>!value)}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}
       <button className="btn" aria-label="Próximo item" onClick={()=>move(1)}><ChevronRight size={18}/></button>

@@ -293,12 +293,6 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;padding:11px;font-
 .plan-row a {flex:1}
 .plan-row a:hover {color:var(--blue)}
 .struck {text-decoration:line-through;color:var(--muted)}
-.performance-row {margin:12px 0;color:var(--text);font-size:12px}
-.performance-row .bar {margin-top:7px}
-.evolution {display:flex;align-items:end;gap:4px;height:105px;padding-bottom:16px;margin-top:14px;border-bottom:1px solid var(--edge)}
-.evolution div {display:flex;align-items:end;flex:1;height:100%;position:relative;max-width:58px}
-.evolution span {display:block;width:100%;background:var(--primary);border-radius:5px 5px 0 0}
-.evolution small {position:absolute;bottom:-16px;left:0;font-size:8px;color:var(--muted)}
 .spin {animation:spin .9s linear infinite}
 @keyframes spin {to{transform:rotate(360deg)}}
 @media(min-width:1440px) {

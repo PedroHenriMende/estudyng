@@ -1,12 +1,11 @@
-import { useState } from 'react';
-import { Binary, Brain, CircleDot, Crown, Gamepad2, Grid3X3, Layers3, Map, RotateCcw, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Binary, Brain, CircleDot, Crown, Gamepad2, Grid3X3, Layers3, Map, RotateCcw, Trophy } from 'lucide-react';
 import { generalLibrary } from '../server/general-library.mjs';
 import type { StudyQuestion } from './study-types';
-import { designImage } from './design/design-assets';
-import { useHeroPointer } from './design/study-motion';
 import { Checkers, CodeGame, SnakeGame, TicTacToe } from './arcade-games';
 import { Expedition } from './expedition';
 import { elapsedLabel, QuestionPractice } from './question-practice';
+import './design/portable-arcade.css';
 
 const pairs = [
   ['Matemática', 'Área de um retângulo', 'Base × altura'],
@@ -114,34 +113,88 @@ function MemoryGame() {
 }
 
 const games = [
-  {id:'quiz', label:'Desafio', icon:Trophy, artwork:'console.webp'},
-  {id:'memory', label:'Memória', icon:Brain, artwork:'glove.webp'},
-  {id:'tic', label:'Jogo da velha', icon:Grid3X3, artwork:'gadget-04.webp'},
-  {id:'checkers', label:'Damas', icon:Crown, artwork:'gadget-06.webp'},
-  {id:'snake', label:'Cobrinha', icon:CircleDot, artwork:'gadget-02.webp'},
-  {id:'code', label:'Código secreto', icon:Binary, artwork:'reel.webp'},
-  {id:'expedition', label:'Expedição', icon:Map, artwork:'head.webp'}
+  {id:'expedition', label:'Expedição', icon:Map, detail:'Explore setores e decifre os terminais.',tint:'#b7ef83'},
+  {id:'snake', label:'Cobrinha', icon:CircleDot, detail:'Cresça sem esbarrar no próprio corpo.',tint:'#afd977'},
+  {id:'quiz', label:'Desafio', icon:Trophy, detail:'Jogue uma rodada de perguntas cronometradas.',tint:'#eedd90'},
+  {id:'memory', label:'Memória', icon:Brain, detail:'Encontre os pares de conceitos.',tint:'#b7dbd1'},
+  {id:'tic', label:'Jogo da velha', icon:Grid3X3, detail:'Convide alguém para jogar com você.',tint:'#d1d0fa'},
+  {id:'checkers', label:'Damas', icon:Crown, detail:'Dispute o tabuleiro com outra pessoa.',tint:'#f5c58f'},
+  {id:'code', label:'Código secreto', icon:Binary, detail:'Descubra o código antes que acabem as tentativas.',tint:'#f2bdcf'}
 ] as const;
 
 export function StudyGames({ tutorQuestions, visible }: { tutorQuestions: StudyQuestion[];visible:boolean }) {
-  const [game, setGame] = useState<typeof games[number]>(games[0]);
-  const stage=useHeroPointer<HTMLDivElement>();
-  return <section id="minijogos" className="study-games" tabIndex={-1} aria-labelledby="games-title" data-study-reveal>
-    <div className="study-games-heading arcade-stage" ref={stage} data-hero-motion>
-      <div className="arcade-stage-copy"><span className="studio-icon tutor-icon"><Gamepad2 size={21}/></span><h2 id="games-title">Minijogos</h2>
-        <p>{game.label}</p></div>
-      <img src={designImage(game.artwork)} key={game.id} width="230" height="152" loading="lazy" alt=""/>
+  const [game,setGame]=useState<typeof games[number]>();
+  const [highlight,setHighlight]=useState(0);
+  const [boot,setBoot]=useState(true);
+  const [launch,setLaunch]=useState<typeof games[number]>();
+  const screen=useRef<HTMLDivElement>(null);
+  const menu=useRef<HTMLDivElement>(null);
+  const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  useEffect(()=>{
+    if(!visible){setBoot(true);setGame(undefined);setLaunch(undefined);return;}
+    if(reduced()){setBoot(false);return;}
+    const timer=window.setTimeout(()=>setBoot(false),940);
+    return()=>window.clearTimeout(timer);
+  },[visible]);
+
+  useEffect(()=>{
+    if(!launch)return;
+    const timer=window.setTimeout(()=>{setGame(launch);setLaunch(undefined);},reduced()?0:280);
+    return()=>window.clearTimeout(timer);
+  },[launch]);
+
+  useEffect(()=>{if(game)screen.current?.focus({preventScroll:true});},[game]);
+
+  function open(index:number) {setHighlight(index);setLaunch(games[index]);}
+  function back() {
+    setGame(undefined);setLaunch(undefined);
+    requestAnimationFrame(()=>menu.current?.querySelectorAll('button')[highlight]?.focus({preventScroll:true}));
+  }
+
+  return <section id="minijogos" className="portable-arcade" data-boot={boot} aria-labelledby="games-title">
+    <header className="portable-header"><a className="portable-back" href="#/dashboard"><ArrowLeft size={17}/> Voltar aos estudos</a><h1 id="games-title">Jogos</h1></header>
+    <div className="portable-scene">
+      <div className="portable-console">
+        <div className="portable-top"><span>estudyng.</span><span className="portable-led" aria-hidden="true"/></div>
+        <div className="portable-bezel"><div className="portable-screen" ref={screen} tabIndex={-1}>
+          {boot&&<div className="portable-boot" role="status"><Gamepad2 size={40}/><b>Ligando o portátil…</b><i/></div>}
+          {launch&&<div className="portable-boot portable-launch" role="status"><launch.icon size={35}/><b>Abrindo {launch.label}…</b></div>}
+          <div className="portable-picker" hidden={boot||Boolean(game)||Boolean(launch)} ref={menu}
+            onKeyDown={event=>{
+              const delta=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
+              if(!delta)return;
+              event.preventDefault();const next=(highlight+games.length+delta)%games.length;setHighlight(next);
+              menu.current?.querySelectorAll('button')[next]?.focus();
+            }}>
+            <h2>Escolha um jogo</h2>
+            <div className="portable-library" role="group" aria-label="Escolher minijogo">
+              {games.map((item,index)=><button key={item.id} type="button" id={item.id+'-game-tab'} aria-controls={item.id+'-game'}
+                data-selected={highlight===index} onFocus={()=>setHighlight(index)} onClick={()=>open(index)}>
+                <span className="portable-icon" style={{color:item.tint}}><item.icon size={23}/></span><span>{item.label}</span>
+              </button>)}
+            </div>
+            <p className="portable-description">{games[highlight].detail}</p>
+          </div>
+          <div className="portable-playing" hidden={!game||boot||Boolean(launch)}>
+            <div className="portable-playing-header"><button type="button" className="btn" onClick={back}><ArrowLeft size={15}/> Catálogo</button><strong>{game?.label}</strong></div>
+            <div hidden={game?.id!=='quiz'}><QuizGame tutorQuestions={tutorQuestions} active={visible&&game?.id==='quiz'}/></div>
+            <div hidden={game?.id!=='memory'}><MemoryGame/></div>
+            <div hidden={game?.id!=='tic'}><TicTacToe/></div>
+            <div hidden={game?.id!=='checkers'}><Checkers/></div>
+            <div hidden={game?.id!=='snake'}><SnakeGame active={visible&&game?.id==='snake'}/></div>
+            <div hidden={game?.id!=='code'}><CodeGame/></div>
+            <div hidden={game?.id!=='expedition'} id="expedition-game" role="region" aria-labelledby="expedition-game-tab"><Expedition/></div>
+          </div>
+        </div></div>
+        <div className="portable-controls">
+          <div className="portable-dpad"><button aria-label="Jogo anterior" type="button" disabled={boot||Boolean(game)||Boolean(launch)} onClick={()=>setHighlight((highlight+games.length-1)%games.length)}><ArrowLeft size={17}/></button>
+            <button aria-label="Próximo jogo" type="button" disabled={boot||Boolean(game)||Boolean(launch)} onClick={()=>setHighlight((highlight+1)%games.length)}><ArrowRight size={17}/></button></div>
+          <span className="portable-speaker" aria-hidden="true"/>
+          <div className="portable-buttons"><button type="button" aria-label="Voltar ao catálogo" disabled={!game} onClick={back}>B</button>
+            <button type="button" aria-label="Abrir jogo selecionado" disabled={boot||Boolean(game)||Boolean(launch)} onClick={()=>open(highlight)}>A</button></div>
+        </div>
+      </div>
     </div>
-    <div className="arcade-menu" role="group" aria-label="Escolher minijogo">
-      {games.map(item=><button key={item.id} id={item.id+'-game-tab'} type="button" aria-controls={item.id+'-game'}
-        aria-pressed={game.id===item.id} onClick={()=>setGame(item)}><item.icon size={18}/><span>{item.label}</span></button>)}
-    </div>
-    <div hidden={game.id!=='quiz'}><QuizGame tutorQuestions={tutorQuestions} active={visible&&game.id==='quiz'}/></div>
-    <div hidden={game.id!=='memory'}><MemoryGame/></div>
-    <div hidden={game.id!=='tic'}><TicTacToe/></div>
-    <div hidden={game.id!=='checkers'}><Checkers/></div>
-    <div hidden={game.id!=='snake'}><SnakeGame active={visible&&game.id==='snake'}/></div>
-    <div hidden={game.id!=='code'}><CodeGame/></div>
-    <div hidden={game.id!=='expedition'} id="expedition-game" role="region" aria-labelledby="expedition-game-tab"><Expedition/></div>
   </section>;
 }
