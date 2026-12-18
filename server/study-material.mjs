@@ -1,0 +1,40 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { studyReply } from './study.mjs';
+
+const formats={slides:'uma apresentação para aula com introdução, exemplos e revisão', guide:'um guia de estudo com explicações, exemplos e revisão', video:'um roteiro de vídeo curto com cenas, legendas sugeridas e narração',trail:'uma trilha de estudo em etapas progressivas com tarefas práticas e uma etapa final de revisão'};
+
+function balanceOptions(question) {
+    if (!question.options.length) return question;
+    const options=question.options.map((value,index)=>({value,index}));
+    for(let i=options.length-1;i>0;i--) {
+        const j=randomInt(i+1);
+        [options[i],options[j]]=[options[j],options[i]];
+    }
+    return {...question,options:options.map(item=>item.value),correct:options.findIndex(item=>item.index===question.correct)};
+}
+
+export async function generateMaterial({kind,topic,reference,stage,quantity,style,document}, teacher, signal) {
+    const assessment=kind==='exam'||kind==='quiz';
+    if ((!assessment&&!Object.hasOwn(formats,kind)) || typeof topic!=='string'||topic.trim().length<3||topic.length>350)
+        throw new TypeError('Escolha um formato e informe um tema entre 3 e 350 caracteres.');
+    if (assessment&&!teacher) return null;
+    const context={reference,document,stage,quantity,level:assessment?'avançado':'intermediário'};
+    const objective=style==='objective'?'Somente questões objetivas.':style==='written'?'Somente questões discursivas.':'Combine questões objetivas e discursivas.';
+    const prompt=assessment
+        ? `${objective} Tema e objetivos: ${topic}. Crie uma ${kind==='exam'?'prova':'atividade'} exigente. Use situações novas e combine raciocínio, aplicação e interpretação. Para alternativas, use distratores baseados em erros verossímeis, extensão e estrutura similares, uma única resposta defensável e gabarito comentado. Evite pistas de comprimento, opções absurdas e «todas as anteriores». Nas discursivas, peça justificativa e inclua critérios de correção.`
+        : `Crie ${formats[kind]} sobre: ${topic}. Devolva apenas JSON com {"title":"título curto","sections":[{"title":"título","body":"texto"}]}. Use de 4 a 7 seções. ${kind==='video'?'Cada seção representa uma cena. Em body, inclua o que aparece em tela e a fala.':''} Se houver material fornecido, indique os trechos ou páginas que sustentam as afirmações e sinalize lacunas.`;
+    const ai=await studyReply({mode:assessment?'worksheet':'chat',messages:[{role:'user',content:prompt}],context},signal);
+    if(ai.source==='library')throw new Error('É necessário conectar a IA para gerar este material.');
+    if(assessment) {
+        if(!ai.questions.length)throw new Error('A IA não completou a avaliação.');
+        return {id:randomUUID(),title:topic.trim().slice(0,100),kind,sections:[],questions:ai.questions.map(balanceOptions)};
+    }
+    let parsed;
+    try {const start=ai.text.indexOf('{'),end=ai.text.lastIndexOf('}'); parsed=JSON.parse(ai.text.slice(start,end+1));}
+    catch {throw new Error('A IA não concluiu o material no formato esperado. Tente novamente.');}
+    const sections=Array.isArray(parsed?.sections)?parsed.sections.slice(0,8).flatMap(section=>
+        typeof section?.title==='string'&&typeof section.body==='string'&&section.title.trim()&&section.body.trim()
+            ? [{title:section.title.trim().slice(0,120),body:section.body.trim().slice(0,3500)}]:[]):[];
+    if(sections.length<2)throw new Error('A IA devolveu um material incompleto. Tente novamente.');
+    return {id:randomUUID(),title:(typeof parsed.title==='string'&&parsed.title.trim()||topic.trim()).slice(0,100),kind,sections};
+}

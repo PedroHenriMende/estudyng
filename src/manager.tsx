@@ -7,7 +7,7 @@ import { dateTime, ManagerAudit, ManagerHealth, ManagerPages, StudentActionDialo
 import type { AccountAction } from './manager-ops';
 import './manager.css';
 
-type Profile = Account & { createdAt: number; sessions: number; lastSeenAt: number | null; online: boolean };
+type Profile = Omit<Account,'teacherEnabled'> & { teacherEnabled:boolean;createdAt: number; sessions: number; lastSeenAt: number | null; online: boolean };
 type Dashboard = {
   totals: { totalAccounts: number; students: number; onlineAccounts: number; activeSessions: number };
   accounts: Profile[];
@@ -104,7 +104,7 @@ export function ManagerDashboard({accountMenu}:{accountMenu:ReactNode}) {
               <thead><tr><th scope="col">Perfil</th><th scope="col">Tipo</th><th scope="col">Status</th><th scope="col">Sessões</th><th scope="col">Cadastro</th><th scope="col">Ações</th></tr></thead>
               <tbody>{data.accounts.map(profile=><tr key={profile.id}>
                 <th scope="row"><strong>{profile.name}</strong><small>{profile.email}</small></th>
-                <td>{profile.role==='manager'?'Gerente':'Aluno'}</td>
+                <td>{profile.role==='manager'?'Gerente':profile.teacherEnabled?'Aluno · Professor':'Aluno'}</td>
                 <td><span className={profile.online?'manager-online':undefined}>{profile.online?'Online':'Offline'}</span></td>
                 <td>{profile.sessions}</td>
                 <td>{dateTime.format(profile.createdAt)}</td>

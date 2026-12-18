@@ -7,9 +7,18 @@ import { randomUUID } from 'node:crypto';
 const defaultPath = fileURLToPath(new URL('../data/estudyng.sqlite', import.meta.url));
 
 function statements(prepare) {
-    const findUser = prepare('SELECT id, name, email, role, avatar_icon, avatar, password_salt, password_hash FROM users WHERE email=?');
+    const findUser = prepare('SELECT id, name, email, role, avatar_icon, avatar, teacher_enabled, password_salt, password_hash FROM users WHERE email=?');
     const accountId = prepare('SELECT id, role FROM users WHERE email=?');
-    const updateProfile = prepare('UPDATE users SET name=?, avatar_icon=?, avatar=? WHERE id=? RETURNING id, name, email, role, avatar_icon, avatar');
+    const updateProfile = prepare('UPDATE users SET name=?, avatar_icon=?, avatar=? WHERE id=? RETURNING id, name, email, role, avatar_icon, avatar, teacher_enabled');
+    const enableTeaching = prepare("UPDATE users SET teacher_enabled=1 WHERE id=? AND role='student' RETURNING id,name,email,role,avatar_icon,avatar,teacher_enabled");
+    const reserveLoginLink=prepare(`INSERT INTO login_links (user_id,token_hash,expires_at,sent_at) VALUES (?,?,?,?)
+        ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at,sent_at=excluded.sent_at
+        WHERE login_links.sent_at<=? RETURNING user_id`);
+    const consumeLoginLink=prepare('DELETE FROM login_links WHERE token_hash=? AND expires_at>? RETURNING user_id');
+    const removeLoginLink=prepare('DELETE FROM login_links WHERE token_hash=?');
+    const expireLoginLinks=prepare('DELETE FROM login_links WHERE expires_at<=?');
+    const removeUserLoginLinks=prepare('DELETE FROM login_links WHERE user_id=?');
+    const loginLinkUser=prepare("SELECT id,name,email,role,avatar_icon,avatar,teacher_enabled FROM users WHERE id=? AND role='student'");
     const passwordState = prepare('SELECT id FROM users WHERE id=? AND password_hash=?');
     const updatePassword = prepare('UPDATE users SET password_salt=?, password_hash=? WHERE id=?');
     const removeUserSessions = prepare('DELETE FROM sessions WHERE user_id=?');
@@ -41,7 +50,7 @@ function statements(prepare) {
     const addSession = prepare('INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at) VALUES (?, ?, ?, ?)');
     const removeSession = prepare('DELETE FROM sessions WHERE token_hash=?');
     const removeExpired = prepare('DELETE FROM sessions WHERE expires_at<=?');
-    const findSession = prepare('SELECT u.id, u.name, u.email, u.role, u.avatar_icon, u.avatar, s.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?');
+    const findSession = prepare('SELECT u.id, u.name, u.email, u.role, u.avatar_icon, u.avatar, u.teacher_enabled, s.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?');
     const touchSession = prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>? AND last_seen_at<=?');
     const expireAttempts = prepare('DELETE FROM auth_attempts WHERE expires_at<=?');
     const hit = prepare('INSERT INTO auth_attempts VALUES (?, 1, ?) ON CONFLICT(bucket) DO UPDATE SET hits=auth_attempts.hits+1 WHERE auth_attempts.hits<? RETURNING hits');
@@ -56,7 +65,7 @@ function statements(prepare) {
         ' (SELECT count(*) FROM sessions WHERE expires_at>?) AS "activeSessions" FROM users'
     );
     const accountPage = prepare(
-        'SELECT u.id, u.name, u.email, u.role, u.created_at AS "createdAt", count(s.token_hash) AS sessions,' +
+        'SELECT u.id, u.name, u.email, u.role, u.teacher_enabled AS "teacherEnabled", u.created_at AS "createdAt", count(s.token_hash) AS sessions,' +
         ' max(s.last_seen_at) AS "lastSeenAt" FROM users u LEFT JOIN sessions s ON s.user_id=u.id AND s.expires_at>?' +
         " WHERE (lower(u.name) LIKE ? ESCAPE '!' OR u.email LIKE ? ESCAPE '!')" +
         ' GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?'
@@ -65,8 +74,14 @@ function statements(prepare) {
     return { findUser, addUser, addSession, removeSession, removeExpired, findSession, touchSession, expireAttempts, hit, resetAttempts, accountStats, accountPage,
         saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications, studyItems, saveStudyItem,
         accountId, updateProfile, passwordState, updatePassword, removeUserSessions, reserveReset, findReset, consumeReset, removeReset, expireResets,
-        findStudent, editStudent, deleteStudent, expireDeletedEmail, audit, auditTotal, auditPage, dbSummary, matchingAccounts };
+        findStudent, editStudent, deleteStudent, expireDeletedEmail, audit, auditTotal, auditPage, dbSummary, matchingAccounts,
+        enableTeaching, reserveLoginLink, consumeLoginLink, removeLoginLink, expireLoginLinks, removeUserLoginLinks, loginLinkUser };
 }
+
+const loginLinkSchema=`CREATE TABLE IF NOT EXISTS login_links (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE, expires_at BIGINT NOT NULL, sent_at BIGINT NOT NULL
+); CREATE INDEX IF NOT EXISTS login_links_expiry ON login_links(expires_at);`;
 
 const auditSchema = `
     CREATE TABLE IF NOT EXISTS admin_events (
@@ -125,7 +140,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
         if (version <= 3) db.exec(studySchema + 'PRAGMA user_version=4');
         if (version <= 4) db.exec('ALTER TABLE users ADD COLUMN avatar_icon TEXT; ALTER TABLE users ADD COLUMN avatar TEXT;' + resetSchema + 'PRAGMA user_version=5');
         if (version <= 5) db.exec(auditSchema + 'PRAGMA user_version=6');
-        else if (version !== 6) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 6) db.exec('ALTER TABLE users ADD COLUMN teacher_enabled INTEGER NOT NULL DEFAULT 0;' + loginLinkSchema + 'PRAGMA user_version=7');
+        else if (version !== 7) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -176,8 +192,17 @@ export function sqliteAuthStore(databasePath = defaultPath) {
                 if (!reset) return false;
                 store.updatePassword.run(salt,hash,reset.user_id);
                 store.removeUserSessions.run(reset.user_id);
+                store.removeUserLoginLinks.run(reset.user_id);
                 record(store,'password-reset',reset.user_id,reset.user_id);
                 return true;
+            });
+        },
+        signInFromLink(digest,session) {
+            return transaction(()=>{
+                const link=store.consumeLoginLink.get(digest,Date.now());
+                const user=link&&store.loginLinkUser.get(link.user_id);
+                if (user) saveSession(user.id,session);
+                return user;
             });
         },
         manageStudent(action,actor,id,value) {
@@ -215,10 +240,12 @@ const postgresSchema = `
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_icon TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_enabled INTEGER NOT NULL DEFAULT 0;
     ${verificationSchema}
     ${studySchema}
     ${resetSchema}
     ${auditSchema}
+    ${loginLinkSchema}
 `;
 
 function postgresStatements(client) {
@@ -292,12 +319,25 @@ export async function postgresAuthStore(connectionString) {
         }),
         resetPassword: (digest,salt,hash) => transaction(async client => {
             const store=postgresStatements(client);
-            const reset=await store.consumeReset.get(digest,Date.now());
+            const reset=await store.findReset.get(digest,Date.now());
             if (!reset) return false;
+            await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[reset.user_id]);
+            if (!await store.consumeReset.get(digest,Date.now())) return false;
             await store.updatePassword.run(salt,hash,reset.user_id);
             await store.removeUserSessions.run(reset.user_id);
+            await store.removeUserLoginLinks.run(reset.user_id);
             await record(store,'password-reset',reset.user_id,reset.user_id);
             return true;
+        }),
+        signInFromLink: (digest,session)=>transaction(async client=>{
+            const lock=await client.query(`SELECT users.id FROM users JOIN login_links ON users.id=login_links.user_id
+                WHERE login_links.token_hash=$1 AND login_links.expires_at>$2 AND users.role='student' FOR UPDATE OF users`,[digest,Date.now()]);
+            if (!lock.rowCount) return;
+            const store=postgresStatements(client);
+            const link=await store.consumeLoginLink.get(digest,Date.now());
+            const user=link&&await store.loginLinkUser.get(link.user_id);
+            if (user) await saveSession(store,user.id,session);
+            return user;
         }),
         manageStudent: (action,actor,id,value)=>transaction(async client=>{
             const store=postgresStatements(client);

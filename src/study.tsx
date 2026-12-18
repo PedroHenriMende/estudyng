@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Gamepad2, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles, Square } from 'lucide-react';
+import { ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Gamepad2, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles, Square } from 'lucide-react';
 import { api, completed, daysToExam, localEdition, useStored } from './state';
 import type { Progress } from './state';
 import type { StudyMessage, StudyMode, StudyProject, StudyQuestion, StudyReply, StudySession, StudyStage } from './study-types';
@@ -12,6 +12,7 @@ import { QuestionPractice } from './question-practice';
 import { StudyCrowd, StudyHeroTexture, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
 import { StudyWorkflow } from './design/experiences';
 import { StudyGlobe } from './design/study-globe';
+import { StudyPanorama } from './study-companion';
 import './study.css';
 
 const modes = [
@@ -98,7 +99,9 @@ function Worksheet({text,questions}: {text:string;questions:StudyQuestion[]}) {
   </div>;
 }
 
-export function StudyStudio({ progress, section, visible }: {progress: Progress; section?:string; visible:boolean}) {
+export function StudyStudio({ progress, section, visible, projectRoute, sessionRoute, incoming }: {
+  progress: Progress; section?:string; visible:boolean; projectRoute?:string; sessionRoute?:string; incoming?:string;
+}) {
   const history = useStudyWorkspace<StudySession>('sessions','estudyng.sessions.v1');
   const workspace = useStudyWorkspace<StudyProject>('projects','estudyng.projects.v1');
   const [selectedProject, setProjectId] = useStored<string|null>('estudyng.project.active',null);
@@ -117,6 +120,8 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
   const [pdfProgress, setPdfProgress] = useState('');
   const [pdfError, setPdfError] = useState('');
   const [pending, setPending] = useState(false);
+  const [planning,setPlanning]=useState(false);
+  const [planError,setPlanError]=useState('');
   const [error, setError] = useState('');
   const busy = useRef(false);
   const pdfRead = useRef<AbortController>(null);
@@ -138,9 +143,27 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
   const canAttach = Boolean(source && source !== 'library');
   const cloudProvider = source === 'cloudflare' ? 'Cloudflare' : source === 'groq' ? 'Groq' : undefined;
   const readingPdf = Boolean(pdfProgress);
+  const gamesPage=section==='minijogos';
+  const workspacePage=Boolean(section)&&!gamesPage;
+  const homePage=!section;
 
   useEffect(()=>{
-    if (section==='minijogos'||section==='materias'||section==='projetos') {
+    if (projectRoute && workspace.items.some(item=>item.id===projectRoute)) {
+      setProjectId(projectRoute);setActive(undefined);
+    }
+  },[projectRoute,workspace.ready,setProjectId]);
+
+  useEffect(()=>{
+    if(section==='tutor'&&incoming) {setMode('chat');setPrompt(incoming.slice(0,1200));}
+  },[section,incoming]);
+
+  useEffect(()=>{
+    const resumed=history.items.find(item=>item.id===sessionRoute);
+    if(resumed) {setProjectId(resumed.projectId??null);startSession(resumed);}
+  },[sessionRoute,history.ready]);
+
+  useEffect(()=>{
+    if (section==='materias'||section==='projetos') {
       const target=document.getElementById(section);
       target?.focus({preventScroll:true});
       target?.scrollIntoView({block:'start'});
@@ -207,16 +230,30 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
     startSession();
   }
 
+  async function generateTrail(item:StudyProject) {
+    if (planning||localEdition) return;
+    setPlanning(true);setPlanError('');
+    try {
+      const result=await api<{sections:{title:string;body:string}[]}>('study/material',{
+        kind:'trail',topic:[item.title,item.goal].filter(Boolean).join(' — ').slice(0,350),
+        reference:item.steps.length?'Etapas existentes; sugira próximas etapas sem repetir: '+item.steps.map(step=>step.title).join('; '):undefined
+      });
+      const used=new Set(item.steps.map(step=>step.title.toLocaleLowerCase()));
+      const additions=result.sections.flatMap(({title})=>{
+        const name=title.slice(0,140),key=name.toLocaleLowerCase();
+        if(used.has(key))return [];
+        used.add(key);return [{id:crypto.randomUUID(),title:name,done:false}];
+      });
+      if(!additions.length)throw new Error('A IA repetiu as etapas existentes. Ajuste o objetivo e tente novamente.');
+      workspace.save({...item,steps:[...item.steps,...additions].slice(0,30)});
+    } catch(reason) {setPlanError(reason instanceof Error?reason.message:'Não foi possível gerar a trilha.');}
+    finally {setPlanning(false);}
+  }
+
   function choosePrompt(next: StudyMode, index:number) {
     setMode(next);
     setPrompt(examples[stage][index]);
     focusComposer();
-  }
-
-  function jumpToSection(id: string) {
-    const section = document.getElementById(id);
-    section?.focus({preventScroll:true});
-    section?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   }
 
   async function attachPdf(file: File) {
@@ -291,16 +328,16 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
   }
 
   return <div className="studio" ref={studio}>
-    <section ref={hero} className="studio-hero" data-hero-motion aria-labelledby="studio-title">
+    <section ref={hero} className="studio-hero" data-hero-motion aria-labelledby="studio-title" hidden={!homePage}>
       <StudyWaves/>
       <StudyHeroTexture/>
       <div className="studio-hero-copy">
         <h1 id="studio-title"><span>O que vamos</span><span>estudar hoje<b>?</b></span></h1>
         <p>Converse com a IA, estude a partir de seus PDFs ou monte uma trilha para a sua próxima prova.</p>
         <div className="studio-hero-actions">
-          <button className="studio-start" type="button" onClick={focusComposer}>Começar a estudar <ArrowDown size={17}/></button>
-          <button className="studio-explore" type="button" onClick={()=>jumpToSection('projetos')}>Meus projetos <ArrowRight size={16}/></button>
-          <button className="studio-explore studio-play" type="button" onClick={()=>jumpToSection('minijogos')}><Gamepad2 size={16}/> Jogar e revisar</button>
+          <a className="studio-start" href="#/dashboard/tutor">Começar a estudar <ArrowRight size={17}/></a>
+          <a className="studio-explore" href="#/dashboard/projetos">Meus projetos <ArrowRight size={16}/></a>
+          <a className="studio-explore studio-play" href="#/jogos"><Gamepad2 size={16}/> Jogar e revisar</a>
         </div>
       </div>
       <div className="studio-hero-art" aria-hidden="true"/>
@@ -308,14 +345,15 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
       <StudyCrowd/>
     </section>
 
-    <nav className="study-jumps" aria-label="Atalhos de estudo" data-study-reveal>
-      <button type="button" onClick={focusComposer}><MessageCircle size={16}/> Tutor</button>
-      <button type="button" onClick={() => jumpToSection('projetos')}><Layers3 size={16}/> Projetos e trilhas</button>
-      <button type="button" onClick={() => jumpToSection('materias')}><BookOpen size={16}/> Matérias</button>
-      <button type="button" onClick={() => jumpToSection('minijogos')}><Gamepad2 size={16}/> Minijogos</button>
+    <nav className="study-jumps" aria-label="Atalhos de estudo" data-study-reveal hidden={gamesPage}>
+      <a href="#/dashboard/tutor"><MessageCircle size={16}/> Tutor</a>
+      <a href="#/dashboard/projetos"><Layers3 size={16}/> Projetos e trilhas</a>
+      <a href="#/dashboard/materias"><BookOpen size={16}/> Matérias</a>
+      <a href="#/materiais"><ClipboardList size={16}/> Gerar material</a>
     </nav>
+    {homePage&&<StudyPanorama projects={workspace.items} sessions={history.items}/>}
 
-    <div className="studio-workspace">
+    <div className="studio-workspace" hidden={!workspacePage}>
       <section className="study-main" aria-labelledby="study-title" data-study-reveal>
         <div className="studio-section-heading">
           <div><span className="studio-icon tutor-icon"><Sparkles size={20}/></span><div><h2 id="study-title">Seu tutor de estudos</h2>{project && <p className="study-active-project">{project.title}</p>}</div></div>
@@ -435,11 +473,15 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
 
       <aside className="studio-aside">
         <StudyProjects projects={workspace.items} selected={projectId} onSelect={selectProject} onSave={workspace.save}
-          disabled={!workspace.ready || pending || readingPdf} onStudy={topic=>{
+          disabled={!workspace.ready || pending || readingPdf || planning} onGenerate={localEdition?undefined:generateTrail} onStudy={topic=>{
             startSession(); setMode('explain'); setPrompt('Me ajude a estudar esta etapa da minha trilha: ' + topic);
+            if(section!=='tutor')location.hash='#/dashboard/tutor';
           }} onPlan={item=>{
             startSession(); setMode('plan'); setPrompt('Sugira uma trilha de estudo em etapas para o projeto '+item.title+(item.goal?' com este objetivo: '+item.goal:'.'));
+            if(section!=='tutor')location.hash='#/dashboard/tutor';
           }}/>
+        {planning&&<p role="status" className="study-note">Gerando etapas da trilha…</p>}
+        {planError&&<p role="alert" className="study-note study-error">{planError}</p>}
         {workspace.error && <p className="study-note study-error" role="alert">{workspace.error} <button className="btn tiny" type="button" onClick={workspace.retry}>Tentar novamente</button></p>}
         {workspace.syncing && <p className="study-note study-loading-line" role="status"><StudyLoader variant="dots"/> Salvando projeto…</p>}
         <section className="studio-sessions studio-subjects" id="materias" tabIndex={-1} aria-labelledby="subjects-title" data-study-reveal>
@@ -472,11 +514,11 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
         </section>
       </aside>
     </div>
-    <StudyGames tutorQuestions={tutorQuestions} visible={visible}/>
-    <StudyWorkflow disabled={pending||readingPdf} onTry={(step,example)=>{
+    <div hidden={!gamesPage}><StudyGames tutorQuestions={tutorQuestions} visible={visible&&gamesPage}/></div>
+    <div hidden={!homePage}><StudyWorkflow disabled={pending||readingPdf} onTry={(step,example)=>{
       setMode((['chat','quiz','plan'] as const)[step]);
       setPrompt(example);
-      focusComposer();
-    }}/>
+      location.hash='#/dashboard/tutor';
+    }}/></div>
   </div>;
 }

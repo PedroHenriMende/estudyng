@@ -10,8 +10,8 @@ import { AuthDots, AuthLoadingBar } from './design/auth-loader';
 import { AccountAvatar, ProfileDialog } from './profile';
 import './auth.css';
 
-export type Account = { id: string; name: string; email: string; role: 'student' | 'manager'; avatarIcon?:string; avatar?:string };
-type SessionResponse = { user: Account | null; emailVerification?:boolean; passwordRecovery?:boolean };
+export type Account = { id: string; name: string; email: string; role: 'student' | 'manager'; avatarIcon?:string; avatar?:string; teacherEnabled?:boolean };
+type SessionResponse = { user: Account | null; emailVerification?:boolean; passwordRecovery?:boolean; emailLogin?:boolean };
 type Screen = 'checking' | 'unavailable' | 'ready';
 
 const studentLogin = '#/entrar';
@@ -19,10 +19,12 @@ const studentSignup = '#/cadastro';
 const managerLogin = '#/gerente/entrar';
 const managerHome = '#/gerente/painel';
 const recoveryPath = '#/recuperar-senha';
+const emailPath = '#/acesso-email';
 const isManagerPath = () => /^#\/gerente(?:\/|$)/.test(location.hash);
 const isSignup = (hash:string) => hash===studentSignup || hash.startsWith(studentSignup+'?');
 const isRecovery = (hash:string) => hash===recoveryPath || hash.startsWith(recoveryPath+'?');
-const authPath = () => isManagerPath() ? managerLogin : isSignup(location.hash)||isRecovery(location.hash) ? location.hash : studentLogin;
+const isEmailAccess=(hash:string)=>hash===emailPath||hash.startsWith(emailPath+'?');
+const authPath = () => isManagerPath() ? managerLogin : isSignup(location.hash)||isRecovery(location.hash)||isEmailAccess(location.hash) ? location.hash : studentLogin;
 const privateHome = '#/dashboard';
 const sessionChangeKey = 'estudyng.session.changed';
 
@@ -45,6 +47,7 @@ export function SessionGate({ children }: {
   const [entry, setEntry] = useState(authPath);
   const [emailVerification,setEmailVerification]=useState(false);
   const [passwordRecovery,setPasswordRecovery]=useState(false);
+  const [emailLogin,setEmailLogin]=useState(false);
   const register = isSignup(entry);
   const manager = entry === managerLogin;
 
@@ -53,7 +56,7 @@ export function SessionGate({ children }: {
     let current = true;
     api<SessionResponse>('auth/session').then(session => {
       if (!current) return;
-      if (isRecovery(location.hash)) setEntry(location.hash);
+      if (isRecovery(location.hash)||isEmailAccess(location.hash)) setEntry(location.hash);
       else if (session.user) {
         if (session.user.role==='manager') replaceHash(managerHome);
         else if (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin) replaceHash(privateHome);
@@ -65,6 +68,7 @@ export function SessionGate({ children }: {
       setUser(session.user);
       setEmailVerification(Boolean(session.emailVerification));
       setPasswordRecovery(Boolean(session.passwordRecovery));
+      setEmailLogin(Boolean(session.emailLogin));
       setScreen('ready');
     }).catch(() => { if (current) setScreen('unavailable'); });
     return () => { current = false; };
@@ -79,7 +83,7 @@ export function SessionGate({ children }: {
       setUser(null);
     };
     const switchRoute = () => {
-      if (isRecovery(location.hash)) { setEntry(location.hash);return; }
+      if (isRecovery(location.hash)||isEmailAccess(location.hash)) { setEntry(location.hash);return; }
       if (user) {
         if (user.role==='manager' && location.hash!==managerHome) replaceHash(managerHome);
         else if (user.role==='student' && (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin)) location.hash = privateHome;
@@ -156,8 +160,11 @@ export function SessionGate({ children }: {
     notifyOtherTabs();
   }
 
-  if (!user || isRecovery(entry)) return <AuthPage entry={entry} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
-    onSubmit={login} onRecovered={()=>{setUser(null);notifyOtherTabs();}}/>;
+  if (!user || isRecovery(entry) || isEmailAccess(entry)) return <AuthPage entry={entry} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
+    emailLogin={emailLogin} onSubmit={login} onRecovered={()=>{setUser(null);notifyOtherTabs();}} onEmailLogin={async token=>{
+      const {user}=await api<{user:Account}>('auth/loginLink',{token});
+      replaceHash(privateHome);setEntry(studentLogin);setUser(user);notifyOtherTabs();
+    }}/>;
   if (user.role==='manager') return <ManagerDashboard accountMenu={<AccountMenu account={user} logout={logout} onProfile={setUser}/>}/>;
   return <StudyStorage.Provider value={'javalab.account.'+user.id+'.'} key={user.id}>{children(user, logout, setUser)}</StudyStorage.Provider>;
 }
@@ -182,14 +189,16 @@ function PasswordField({ name, label, newPassword }: {name: string; label: strin
 
 type AuthSubmit = (fields: Record<string,string>)=>Promise<void>;
 
-function AuthPage({entry,emailVerification,passwordRecovery,onSubmit,onRecovered}: {
-  entry:string; emailVerification:boolean; passwordRecovery:boolean; onSubmit:AuthSubmit; onRecovered:()=>void;
+function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,onSubmit,onRecovered,onEmailLogin}: {
+  entry:string; emailVerification:boolean; passwordRecovery:boolean; emailLogin:boolean; onSubmit:AuthSubmit; onRecovered:()=>void;
+  onEmailLogin:(token:string)=>Promise<void>;
 }) {
   const hero=useHeroPointer();
   const formGlass=useHeroPointer();
   const page=useRef<HTMLElement>(null);
   const lastEntry=useRef(entry);
   const recovery=isRecovery(entry);
+  const byEmail=isEmailAccess(entry);
   const query=new URLSearchParams(entry.split('?')[1]??'');
   const manager=entry===managerLogin || (recovery&&query.get('gerencia')==='1');
   useEffect(()=>{
@@ -208,17 +217,18 @@ function AuthPage({entry,emailVerification,passwordRecovery,onSubmit,onRecovered
         <StudyGlobe/>
       </aside>
       <section className="auth-pane" ref={formGlass} data-hero-motion aria-labelledby="auth-title">
-        {!recovery&&<AccessGlass manager={manager} studentHref={studentLogin} managerHref={managerLogin}/>}
+        {!recovery&&!byEmail&&<AccessGlass manager={manager} studentHref={studentLogin} managerHref={managerLogin}/>}
         {recovery ? <RecoveryForm key={entry} token={query.get('token')} manager={manager} onRecovered={onRecovered}/>
+          : byEmail ? <EmailAccessForm key={entry} token={query.get('token')} onLogin={onEmailLogin}/>
           : <AuthForm key={entry} register={isSignup(entry)} manager={manager} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
-            token={isSignup(entry) ? query.get('confirmar') : null} onSubmit={onSubmit}/>}
+            emailLogin={emailLogin} token={isSignup(entry) ? query.get('confirmar') : null} onSubmit={onSubmit}/>}
       </section>
     </div>
   </main>;
 }
 
-function AuthForm({register,manager,emailVerification,passwordRecovery,token,onSubmit}: {
-  register:boolean; manager:boolean; emailVerification:boolean; passwordRecovery:boolean; token:string|null; onSubmit:AuthSubmit;
+function AuthForm({register,manager,emailVerification,passwordRecovery,emailLogin,token,onSubmit}: {
+  register:boolean; manager:boolean; emailVerification:boolean; passwordRecovery:boolean; emailLogin:boolean; token:string|null; onSubmit:AuthSubmit;
 }) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -269,12 +279,37 @@ function AuthForm({register,manager,emailVerification,passwordRecovery,token,onS
             </button>
           </fieldset>
         </form>}
+        {!register&&!manager&&emailLogin&&<a href={emailPath} className="auth-email-link btn">Entrar com link por e-mail <ArrowRight size={16}/></a>}
         {token!==null&&<p className="auth-switch"><a href={studentSignup}>Solicitar outro link</a></p>}
         {!manager&&<p className="auth-switch">{register?'Já tem conta?':'Ainda não tem conta?'}{' '}
           {busy ? <span>{register?'Entrar':'Criar conta'}</span>
             : <a href={register?'#/entrar':'#/cadastro'}>{register?'Entrar':'Criar conta'}</a>}
         </p>}
       </div>;
+}
+
+function EmailAccessForm({token,onLogin}:{token:string|null;onLogin:(token:string)=>Promise<void>}) {
+  const [sent,setSent]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(busy)return;
+    const email=new FormData(event.currentTarget).get('email');
+    setBusy(true);setError('');
+    try {
+      if(token!==null)await onLogin(token);
+      else {await api('auth/requestLoginLink',{email});setSent(true);}
+    } catch(reason) {setError(reason instanceof Error?reason.message:'Não foi possível entrar.');}
+    finally {setBusy(false);}
+  }
+  return <div className="auth-form-content"><h1 id="auth-title" tabIndex={-1}>{sent?'Confira sua caixa de entrada':token===null?'Entre com seu e-mail':'Confirme seu acesso'}</h1>
+    {sent?<p role="status">Se o endereço estiver cadastrado, você receberá um link de acesso. Confira também o spam.</p>:
+      <form className="auth-form" onSubmit={submit} aria-busy={busy}><fieldset disabled={busy}>
+        {token===null&&<label className="auth-field">E-mail da conta<input type="email" name="email" autoComplete="email" required maxLength={254}/></label>}
+        {error&&<p className="auth-error" role="alert">{error}</p>}
+        <button className="auth-submit" type="submit">{busy?'Aguarde…':token===null?'Enviar link de acesso':'Entrar no Estudyng'}</button>
+      </fieldset></form>}
+    {token!==null&&<p className="auth-switch"><a href={emailPath}>Solicitar outro link</a></p>}
+    <p className="auth-switch"><a href={studentLogin}>Voltar para o login</a></p>
+  </div>;
 }
 
 function RecoveryForm({token,manager,onRecovered}: {token:string|null;manager:boolean;onRecovered:()=>void}) {

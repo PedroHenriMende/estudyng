@@ -17,7 +17,7 @@ export function ManagerPages({page,pages,busy,onPage}: {page:number;pages:number
 export type AccountAction = 'edit' | 'revoke' | 'delete';
 const actionNames:Record<AccountAction,string>={edit:'Editar aluno',revoke:'Encerrar sessões',delete:'Excluir conta'};
 
-export function StudentActionDialog({account,action,onClose,onSaved}: {account:Account;action:AccountAction;onClose:()=>void;onSaved:()=>void}) {
+export function StudentActionDialog({account,action,onClose,onSaved}: {account:Pick<Account,'id'|'name'|'email'>;action:AccountAction;onClose:()=>void;onSaved:()=>void}) {
   const ref=useRef<HTMLDialogElement>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');

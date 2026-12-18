@@ -22,6 +22,35 @@ function send(base, route, body, headers = {}) {
     });
 }
 
+test('link de acesso de aluno é único e a modalidade professor só altera a própria conta',async()=>{
+    let signup,magic;
+    const mailer={available:true,send:async(_email,token)=>{signup=token;},sendLogin:async(_email,token)=>{magic=token;}};
+    const auth=createAuth(':memory:',mailer);
+    const app=createApp({auth,secureCookies:false});
+    const base=await listen(app);
+    try {
+        await send(base,'requestEmail',{email:credentials.email});
+        const created=await send(base,'register',{...registration,verificationToken:signup});
+        assert.equal(created.status,201);
+        const request=await send(base,'requestLoginLink',{email:credentials.email});
+        assert.equal(request.status,202);
+        assert.equal((await send(base,'resetPassword',{token:magic,password:credentials.password,confirmation:credentials.password})).status,400);
+        const response=await send(base,'loginLink',{token:magic});
+        assert.equal(response.status,200);
+        assert.equal((await send(base,'loginLink',{token:magic})).status,400);
+        const cookie=response.headers.get('set-cookie').split(';')[0];
+        const exam=await fetch(base+'/api/study/material',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({kind:'exam',topic:'História'})});
+        assert.equal(exam.status,403);
+        assert.equal((await send(base,'teacher',{})).status,401);
+        const selected=await send(base,'teacher',{role:'manager'},{cookie});
+        assert.equal(selected.status,200);
+        const {user}=await selected.json();
+        assert.equal(user.role,'student');assert.equal(user.teacherEnabled,true);
+        assert.equal((await fetch(base+'/api/manager/audit',{headers:{cookie}})).status,403);
+        assert.equal((await (await fetch(base+'/api/auth/session',{headers:{cookie}})).json()).user.teacherEnabled,true);
+    } finally {await close(app);}
+});
+
 test('gerência edita e exclui alunos, encerra sessões e consulta auditoria e banco',async()=>{
     const auth=createAuth(':memory:');
     const manager={name:'Gerência de teste',email:'gerencia@example.test',password:'senha-administrativa-123',role:'manager'};

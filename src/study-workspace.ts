@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, localEdition, useStored } from './state';
 
 type Item = { id: string };
-type Kind = 'sessions' | 'projects';
+type Kind = 'sessions' | 'projects' | 'materials';
 
 export function useStudyWorkspace<T extends Item>(kind: Kind, storageKey: string) {
   const [local, setLocal] = useStored<T[]>(storageKey, []);

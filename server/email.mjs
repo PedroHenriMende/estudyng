@@ -32,6 +32,10 @@ export function verificationMailer(env = process.env) {
         sendReset(email,token,role) {
             return deliver(email,'Redefina sua senha do Estudyng','Abra este link para escolher uma nova senha para sua conta:',
                 origin + '/#/recuperar-senha?token=' + token + (role==='manager'?'&gerencia=1':''));
+        },
+        sendLogin(email,token) {
+            return deliver(email,'Seu link para entrar no Estudyng','Abra este link e confirme para entrar em sua conta:',
+                origin + '/#/acesso-email?token=' + token);
         }
     };
 }

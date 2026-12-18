@@ -19,8 +19,8 @@ const verificationCooldown = 60 * 1000;
 const invalidReset = {status:400,error:'Link inválido, expirado ou já usado. Solicite outro link.'};
 const avatarIcons = new Set(['sparkles','book','rocket','planet','leaf','gamepad']);
 
-function accountDetails({id,name,email,role,avatar_icon,avatar}) {
-    return {id,name,email,role,...(avatar_icon && {avatarIcon:avatar_icon}),...(avatar && {avatar})};
+function accountDetails({id,name,email,role,avatar_icon,avatar,teacher_enabled}) {
+    return {id,name,email,role,...(avatar_icon && {avatarIcon:avatar_icon}),...(avatar && {avatar}),...(teacher_enabled && {teacherEnabled:true})};
 }
 
 function validAvatar(avatar) {
@@ -136,6 +136,7 @@ function buildAuth(store, mailer) {
     return {
         emailVerification: Boolean(mailer),
         passwordRecovery: Boolean(mailer?.available && mailer.sendReset),
+        emailLogin: Boolean(mailer?.available && mailer.sendLogin),
         close() { return store.close(); },
         async user(req) {
             const token = sessionToken(req);
@@ -155,6 +156,10 @@ function buildAuth(store, mailer) {
             const row=await store.updateProfile.get(displayName,avatarIcon,avatar,userId);
             return row ? {status:200,user:accountDetails(row)} : {status:401,error:'Entre para continuar.'};
         },
+        async enableTeacher(userId) {
+            const user=await store.enableTeaching.get(userId);
+            return user?accountDetails(user):null;
+        },
         async managerDashboard(requestedPage, search='') {
             const now = Date.now();
             const onlineSince = now-onlineWindow;
@@ -165,7 +170,7 @@ function buildAuth(store, mailer) {
             const pages = Math.max(1, Math.ceil(matches/pageSize));
             const page = Math.min(pages, Math.max(1, Number.isSafeInteger(requestedPage) ? requestedPage : 1));
             const accounts = (await store.accountPage.all(now, query, query, pageSize, (page-1)*pageSize)).map(account => ({
-                ...account, createdAt:Number(account.createdAt), sessions:Number(account.sessions),
+                ...account, teacherEnabled:Boolean(account.teacherEnabled),createdAt:Number(account.createdAt), sessions:Number(account.sessions),
                 lastSeenAt:account.lastSeenAt === null ? null : Number(account.lastSeenAt),
                 online: (account.lastSeenAt ?? 0)>=onlineSince
             }));
@@ -250,6 +255,33 @@ function buildAuth(store, mailer) {
                 }).catch(()=>console.error('Não foi possível limpar o link de recuperação.'));
             }
             return {status:202};
+        },
+        async requestLoginLink(req,{email:value}) {
+            if(!mailer?.available||!mailer.sendLogin)return {status:503,error:'O acesso por e-mail está indisponível.'};
+            const email=normalizeEmail(value);
+            if(!validEmail(email))return {status:400,error:'Informe um e-mail válido.'};
+            const blocked=await limit(req,'email-login-request',email);
+            if(blocked)return blocked;
+            const now=Date.now();
+            const allowed=await store.hit.get('email-login:address:'+hashToken(email),now+2*verificationLifetime,4);
+            const account=await store.accountId.get(email);
+            if(allowed&&account?.role==='student') {
+                const token=randomBytes(32).toString('base64url'),digest=hashToken(token);
+                await store.expireLoginLinks.run(now);
+                const reserved=await store.reserveLoginLink.get(account.id,digest,now+verificationLifetime,now,now-verificationCooldown);
+                if(reserved)void Promise.resolve().then(()=>mailer.sendLogin(email,token)).catch(async()=>{
+                    console.error('Não foi possível enviar o link de acesso.');await store.removeLoginLink.run(digest);
+                }).catch(()=>console.error('Não foi possível limpar o link de acesso.'));
+            }
+            return {status:202};
+        },
+        async loginLink(req,{token}) {
+            const blocked=await limit(req,'email-login-use','');
+            if(blocked)return blocked;
+            if(typeof token!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(token))return invalidReset;
+            const session=newSession(req);
+            const user=await store.signInFromLink(hashToken(token),session);
+            return user?{user:accountDetails(user),token:session.token}:invalidReset;
         },
         async resetPassword(req, {token,password,confirmation}) {
             const blocked=await limit(req,'password-reset-use','');

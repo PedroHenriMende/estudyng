@@ -5,6 +5,7 @@ import type { StudyQuestion } from './study-types';
 import { designImage } from './design/design-assets';
 import { useHeroPointer } from './design/study-motion';
 import { Checkers, CodeGame, SnakeGame, TicTacToe } from './arcade-games';
+import { Expedition } from './expedition';
 import { elapsedLabel, QuestionPractice } from './question-practice';
 
 const pairs = [
@@ -141,9 +142,6 @@ export function StudyGames({ tutorQuestions, visible }: { tutorQuestions: StudyQ
     <div hidden={game.id!=='checkers'}><Checkers/></div>
     <div hidden={game.id!=='snake'}><SnakeGame active={visible&&game.id==='snake'}/></div>
     <div hidden={game.id!=='code'}><CodeGame/></div>
-    <div hidden={game.id!=='expedition'} id="expedition-game" role="region" aria-labelledby="expedition-game-tab"><div className="game-panel arcade-upcoming">
-      <h3>Expedição do Conhecimento</h3>
-      <p>Em planejamento. Uma aventura por capítulos com enigmas de diferentes matérias, missões de revisão e progresso salvo na conta.</p>
-    </div></div>
+    <div hidden={game.id!=='expedition'} id="expedition-game" role="region" aria-labelledby="expedition-game-tab"><Expedition/></div>
   </section>;
 }

@@ -7,6 +7,7 @@ import { byId, publicCatalog } from './catalog.mjs';
 import { runJava, grade, validateFiles } from './runner.mjs';
 import { studyProvider, studyReply, studyStatus } from './study.mjs';
 import { findStudySources } from './study-sources.mjs';
+import { generateMaterial } from './study-material.mjs';
 import { createAuth, createPostgresAuth, sessionCookie } from './auth.mjs';
 import { serveJavaBrowser } from './java-browser.mjs';
 
@@ -25,11 +26,15 @@ async function readBody(req, maxBytes = 450000) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-const privatePage = /^\/(?:dashboard|java|trilhas|exercicios|uml|ide|papel|simulados|consulta|tutor|erros|plano|desempenho|experiencias|pro)(?:\/[A-Za-z0-9_-]+)*\/?$/;
+const privatePage = /^\/(?:dashboard|java|trilhas|exercicios|uml|ide|papel|simulados|consulta|tutor|erros|plano|desempenho|experiencias|pro|jogos|materiais|professor)(?:\/[A-Za-z0-9_-]+)*\/?$/;
 
 function validateStudyItem(kind, item) {
     if (!item || typeof item.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(item.id) ||
         typeof item.title !== 'string' || !item.title.trim() || item.title.length > 100) return false;
+    if (kind==='materials') return ['slides','guide','video','exam','quiz'].includes(item.kind) &&
+        Array.isArray(item.sections)&&item.sections.length<=8&&item.sections.every(section=>typeof section?.title==='string'&&typeof section.body==='string') &&
+        (item.questions===undefined||(Array.isArray(item.questions)&&item.questions.length<=10&&item.questions.every(question=>
+            typeof question?.prompt==='string'&&typeof question.feedback==='string'&&Array.isArray(question.options)&&question.options.every(option=>typeof option==='string')&&Number.isInteger(question.correct))));
     if (kind === 'projects') return typeof item.goal === 'string' && item.goal.length <= 300 &&
         Array.isArray(item.steps) && item.steps.length <= 30 &&
         item.steps.every(step=>step && typeof step.id === 'string' && typeof step.done === 'boolean' &&
@@ -77,12 +82,12 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
             if (path.startsWith('/api/')) {
                 if (path==='/api/auth/session' && req.method==='GET') return json(res,200,{
                     user:await auth.user(req), ...(auth.emailVerification && {emailVerification:true}),
-                    ...(auth.passwordRecovery && {passwordRecovery:true})
+                    ...(auth.passwordRecovery && {passwordRecovery:true}), ...(auth.emailLogin&&{emailLogin:true})
                 });
-                const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail|requestReset|resetPassword)$/)?.[1];
+                const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail|requestReset|resetPassword|requestLoginLink|loginLink)$/)?.[1];
                 const profile = path==='/api/auth/profile' && req.method==='POST';
                 const managerRoute=path.startsWith('/api/manager/');
-                const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects)$/)?.[1];
+                const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects|materials)$/)?.[1];
                 let user;
                 if (!authAction) {
                     user = await auth.user(req);
@@ -119,13 +124,27 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 if (authAction) {
                     const result = await auth[authAction](req,body);
                     if (result.error) return json(res,result.status,{error:result.error});
-                    if (authAction==='requestEmail'||authAction==='requestReset') return json(res,202,{ok:true});
+                    if (['requestEmail','requestReset','requestLoginLink'].includes(authAction)) return json(res,202,{ok:true});
                     if (authAction==='resetPassword') {
                         res.setHeader('Set-Cookie',sessionCookie(null,secure));
                         return json(res,200,{ok:true});
                     }
                     res.setHeader('Set-Cookie',sessionCookie(result.token,secure));
                     return json(res,authAction==='register'?201:200,{user:result.user});
+                }
+                if (path==='/api/auth/teacher') return json(res,200,{user:await auth.enableTeacher(user.id)});
+                if (path==='/api/study/material') {
+                    const request=new AbortController();
+                    res.once('close',()=>{if(!res.writableEnded)request.abort();});
+                    try {
+                        const material=await generateMaterial(body,user.teacherEnabled,request.signal);
+                        return material?json(res,200,material):json(res,403,{error:'Ative a área do professor para gerar avaliações.'});
+                    } catch(error) {
+                        if(request.signal.aborted)return;
+                        if(error instanceof TypeError)throw error;
+                        console.error('Materiais:',error.code??error.name);
+                        return json(res,503,{error:'Não foi possível gerar o material agora. Tente novamente em instantes.'});
+                    }
                 }
                 if (profile) {
                     const result=await auth.updateProfile(user.id,body);

@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Boxes, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, CircleCheck, ClipboardList, Clock3, Code2, FileCode2, FileText, FlaskConical, GraduationCap, LayoutDashboard, Moon, Network, NotebookPen, Play, Search, Sparkles, Sun, Target, Terminal, TriangleAlert, Workflow } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Boxes, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, CircleCheck, ClipboardList, Clock3, Code2, FileCode2, FileText, FlaskConical, Gamepad2, GraduationCap, LayoutDashboard, Moon, Network, NotebookPen, Play, Presentation, Search, Sparkles, Sun, Target, Terminal, TriangleAlert, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
@@ -12,9 +12,12 @@ import { Hints, WorkspaceEditor } from './editor';
 import { ExamPage } from './exam';
 import './styles.css';
 import { StudyStudio } from './study';
+import { MaterialStudio } from './material-studio';
+import { StudyRobot } from './study-companion';
 import { AccountMenu, SessionGate } from './auth';
 import { ExperienceIndex, ExperienceScene, ProPage, experiences } from './design/experiences';
 import './design/site-motion.css';
+import './design/study-spaces.css';
 import type { Account } from './auth';
 
 const route = () => location.hash.slice(1).replace(/^\//,'') || 'dashboard';
@@ -24,7 +27,7 @@ const categories = [
   {id:'estudo',label:'Estudo',items:[['dashboard/projetos','Meus projetos e trilhas',BookOpen],['trilhas','Trilha de Java',Code2],['exercicios','Exercícios práticos',Code2],['uml','Laboratório UML',Network],['ide','IDE Java',Terminal],['papel','Programação no papel',NotebookPen],['experiencias','Experiências',Boxes],['pro','Estudyng Pro',Sparkles]]},
   {id:'preparacao',label:'Preparação',items:[['java','Preparação Java',LayoutDashboard],['simulados','Simulados',ClipboardList],['consulta','Folha de consulta',FileText],['tutor','Professor virtual',GraduationCap],['erros','Meus erros',TriangleAlert],['plano','Plano de estudos',CalendarDays]]}
 ] as const;
-const routeNames:Record<string,string>=Object.fromEntries([['dashboard','Início'],['desempenho','Meu desempenho'],...categories.flatMap(c=>c.items.map(i=>[i[0],i[1]]))]);
+const routeNames:Record<string,string>=Object.fromEntries([['dashboard','Início'],['desempenho','Meu desempenho'],['jogos','Jogos'],['materiais','Materiais'],['professor','Professor'],...categories.flatMap(c=>c.items.map(i=>[i[0],i[1]]))]);
 const lessonCount=lessons.flat().length;
 
 function Tag({children,color='blue'}:{children:React.ReactNode;color?:string}){return <span className={'tag '+color}>{children}</span>;}
@@ -396,7 +399,8 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
   const navRef=useRef<HTMLElement>(null);
   const viewRef=useRef<HTMLDivElement>(null);
   const examLockRef=useRef(false);
-  const [page,id,detail]=path.split('/');
+  const [page,id,detail]=path.split('?')[0].split('/');
+  const query=new URLSearchParams(path.split('?')[1]??'');
   const examLocked=Boolean(progress.exam);
   const activePage=examLocked?'simulados':page;
   const scene=activePage==='experiencias' ? experiences.find(item=>item.id===id) : undefined;
@@ -412,16 +416,16 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
     const hash=()=>{
       const next=route();
       if (next===current) return;
-      const sameDashboard=next.split('/')[0]==='dashboard' && current.split('/')[0]==='dashboard';
+      const sameView=next.split('?')[0]===current.split('?')[0];
       current=next;
       entrance?.cancel();
       window.scrollTo({top:0,behavior:'instant'});
       flushSync(()=>{setPath(next);setOpenGroup(null);});
-      if (reduced.matches || sameDashboard || examLockRef.current) return;
+      if (reduced.matches || sameView || examLockRef.current) return;
       entrance=viewRef.current?.animate?.([
-        {opacity:0.25,translate:'0 16px'},
-        {opacity:1,translate:'0 0'}
-      ],{duration:360,easing:'cubic-bezier(.18,.75,.23,1)'});
+        {opacity:0,translate:'0 24px',clipPath:'inset(7% 0 0 round 16px)'},
+        {opacity:1,translate:'0 0',clipPath:'inset(0 round 0px)'}
+      ],{duration:430,easing:'cubic-bezier(.18,.75,.23,1)'});
     };
     const reduceMotion=()=>{if (reduced.matches) entrance?.cancel();};
     const unavailable=()=>setStorage(true);
@@ -476,7 +480,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
     setProgress(p=>({...p,attempts:[attempt,...p.attempts]}));
   }
   const item=(url:string,label:string,Icon:LucideIcon)=>{
-    const selected=url.includes('/') ? !examLocked && path===url : activePage===url && !(url==='dashboard' && id==='projetos');
+    const selected=url.includes('/') ? !examLocked && (path.split('?')[0]===url || path.startsWith(url+'/')) : activePage===url && !(url==='dashboard' && id);
     const disabled=examLocked&&url!=='simulados';
     return <a key={url} className={'nav-item'+(selected?' selected':'')} href={href(url)} aria-current={selected?'page':undefined} aria-disabled={disabled||undefined} onClick={e=>{
       if(disabled)e.preventDefault();
@@ -500,6 +504,10 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
           }} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))resetGlass();}}>
           <span className="glass-lens" aria-hidden="true"/>
           {item('dashboard','Início',Sparkles)}
+          {item('dashboard/tutor','Tutor',BookOpen)}
+          {item('materiais','Materiais',Presentation)}
+          {item('professor','Professor',GraduationCap)}
+          {item('jogos','Jogos',Gamepad2)}
           {categories.map(group=>{
             const expanded=openGroup===group.id;
             const selected=group.items.some(([url])=>url===activePage||(!examLocked && url===path));
@@ -536,8 +544,10 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
       <div className="route-view" ref={viewRef}>
       {storage&&<div className="notice" role="alert">O navegador não conseguiu gravar todos os dados locais. As alterações recentes podem ser perdidas ao fechar a página.</div>}
       {error&&page!=='dashboard'&&<div className="notice error-text" role="alert">{error} <button className="btn tiny" onClick={load}>Tentar novamente</button></div>}
-      <div hidden={activePage!=='dashboard'}><StudyStudio progress={progress} visible={activePage==='dashboard'} section={activePage==='dashboard'?id:undefined}/></div>
-      <div key={scene?.id??activePage} hidden={activePage==='dashboard'}>
+      <div hidden={activePage!=='dashboard'&&activePage!=='jogos'}><StudyStudio progress={progress} visible={activePage==='dashboard'||activePage==='jogos'}
+        section={activePage==='jogos'?'minijogos':activePage==='dashboard'?id:undefined} projectRoute={id==='projetos'?detail:undefined}
+        sessionRoute={id==='tutor'?detail:undefined} incoming={query.get('pergunta')??undefined}/></div>
+      <div key={scene?.id??activePage} hidden={activePage==='dashboard'||activePage==='jogos'}>
       {activePage==='simulados'?<ExamPage exercises={catalog} theme={theme} progress={progress} setProgress={setProgress} DiagramView={UmlDiagram} record={record}/>:<>
         {page==='java'&&<Dashboard progress={progress} exercises={catalog}/>}
         {page==='trilhas'&&<Trails slug={id} lesson={detail} progress={progress} mark={lesson=>setProgress(p=>({...p,lessons:p.lessons.includes(lesson)?p.lessons.filter(l=>l!==lesson):[...p.lessons,lesson]}))}/>}
@@ -550,12 +560,15 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
         {page==='desempenho'&&<Performance progress={progress} exercises={catalog}/>}
         {page==='experiencias'&&(scene?<ExperienceScene id={scene.id}/>:<ExperienceIndex progress={progress}/>)}
         {page==='pro'&&<ProPage/>}
+        {(page==='materiais'||page==='professor')&&<MaterialStudio teacher={page==='professor'} account={account} onAccount={onProfile}
+          onAsk={topic=>{location.hash='#/dashboard/tutor?pergunta='+encodeURIComponent('Me ajude a revisar '+topic);}}/>}
         {!routeNames[page]&&<div className="panel empty"><h2>Página indisponível</h2><a className="btn" href={href('dashboard')}>Voltar ao início</a></div>}
       </>}
       </div>
       </div>
-      <footer className="page-footer"><span>Estudyng</span>{activePage!=='dashboard'&&<span>Material de Backend Java <b>·</b> SENAI Ribeirão Preto</span>}</footer>
+      <footer className="page-footer"><span>Estudyng</span>{activePage==='java'&&<span>Material de Backend Java <b>·</b> SENAI Ribeirão Preto</span>}</footer>
     </main>
+    {account?.role==='student'&&!examLocked&&<StudyRobot/>}
   </div>;
 }
 

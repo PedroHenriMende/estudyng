@@ -10,12 +10,13 @@ type Props = {
   onSave: (project: StudyProject) => void;
   onStudy: (topic: string) => void;
   onPlan: (project: StudyProject) => void;
+  onGenerate?: (project: StudyProject) => void;
   disabled: boolean;
 };
 
 const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(36)).join('-');
 
-export function StudyProjects({ projects, selected, onSelect, onSave, onStudy, onPlan, disabled }: Props) {
+export function StudyProjects({ projects, selected, onSelect, onSave, onStudy, onPlan, onGenerate, disabled }: Props) {
   const [creating, setCreating] = useState(false);
   const project = projects.find(item => item.id === selected);
   const finished = project?.steps.filter(step => step.done).length ?? 0;
@@ -69,6 +70,7 @@ export function StudyProjects({ projects, selected, onSelect, onSave, onStudy, o
         <button className="btn tiny" type="submit" disabled={disabled}>Adicionar</button>
       </form>}
       <button className="btn tiny" type="button" disabled={disabled} onClick={()=>onPlan(project)}>Pedir sugestões à IA <ArrowUpRight size={14}/></button>
+      {onGenerate&&project.steps.length<30&&<button className="btn tiny" type="button" disabled={disabled} onClick={()=>onGenerate(project)}>Gerar etapas na trilha</button>}
     </div>}
   </section>;
 }
