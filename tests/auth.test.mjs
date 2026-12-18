@@ -22,6 +22,45 @@ function send(base, route, body, headers = {}) {
     });
 }
 
+test('gerência edita e exclui alunos, encerra sessões e consulta auditoria e banco',async()=>{
+    const auth=createAuth(':memory:');
+    const manager={name:'Gerência de teste',email:'gerencia@example.test',password:'senha-administrativa-123',role:'manager'};
+    const {user:admin}=await auth.provisionManager({...manager,confirmation:manager.password});
+    const app=createApp({auth,secureCookies:false});
+    const base=await listen(app);
+    try {
+        const student=await send(base,'register',registration);
+        const {user}=await student.json();
+        const login=await send(base,'login',manager);
+        const headers=response=>({cookie:response.headers.get('set-cookie').split(';')[0],'content-type':'application/json'});
+        const request=(path,response,body)=>fetch(base+'/api/'+path,{
+            headers:response?headers(response):{},...(body&&{method:'POST',body:JSON.stringify(body)})
+        });
+        assert.equal((await request('manager/health')).status,401);
+        assert.equal((await request('manager/audit',student)).status,403);
+        assert.equal((await request('manager/accounts/delete',student,{id:user.id,confirmation:user.email})).status,403);
+        assert.equal((await request('manager/accounts/delete',login,{id:admin.id,confirmation:admin.email})).status,404);
+        assert.equal((await request('manager/accounts/edit',login,{id:user.id,name:'Novo nome'})).status,200);
+        const search=await (await request('manager/dashboard?q=novo',login)).json();
+        assert.deepEqual(search.accounts.map(profile=>profile.name),['Novo nome']);
+        const before=await (await request('manager/health',login)).json();
+        assert.equal(before.database.counts.users,2);
+        const project={id:'project-test',title:'Projeto',goal:'Estudar',steps:[]};
+        assert.equal((await request('study/workspace/projects',student,{item:project,previous:null})).status,200);
+        assert.equal((await request('manager/accounts/revoke',login,{id:user.id})).status,200);
+        assert.equal((await request('study/workspace/projects',student)).status,401);
+        assert.equal((await request('manager/accounts/delete',login,{id:user.id,confirmation:admin.email})).status,404);
+        assert.equal((await request('manager/accounts/delete',login,{id:user.id,confirmation:user.email})).status,200);
+        const after=await (await request('manager/health',login)).json();
+        assert.equal(after.database.counts.users,1);
+        assert.equal(after.database.counts.projects,0);
+        const audit=await (await request('manager/audit',login)).json();
+        assert.deepEqual(audit.events.filter(event=>event.actorId===admin.id).map(event=>event.action).sort(),
+            ['manager-login','student-delete','student-edit','student-revoke']);
+        assert.equal(audit.events.find(event=>event.action==='student-delete').targetName,null);
+    } finally {await close(app);}
+});
+
 test('edição de perfil altera somente a conta da sessão e rejeita imagens externas',async()=>{
     const app=createApp({databasePath:':memory:',secureCookies:false});
     const base=await listen(app);

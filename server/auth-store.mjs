@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 
 const defaultPath = fileURLToPath(new URL('../data/estudyng.sqlite', import.meta.url));
 
@@ -12,6 +13,20 @@ function statements(prepare) {
     const passwordState = prepare('SELECT id FROM users WHERE id=? AND password_hash=?');
     const updatePassword = prepare('UPDATE users SET password_salt=?, password_hash=? WHERE id=?');
     const removeUserSessions = prepare('DELETE FROM sessions WHERE user_id=?');
+    const findStudent = prepare("SELECT id, name FROM users WHERE id=? AND role='student'");
+    const editStudent = prepare("UPDATE users SET name=? WHERE id=? AND role='student' RETURNING id");
+    const deleteStudent = prepare("DELETE FROM users WHERE id=? AND email=? AND role='student' RETURNING id");
+    const expireDeletedEmail = prepare('DELETE FROM email_verifications WHERE email=?');
+    const audit = prepare('INSERT INTO admin_events (id,actor_id,target_id,action,created_at) VALUES (?,?,?,?,?)');
+    const auditTotal = prepare('SELECT count(*) AS total FROM admin_events');
+    const auditPage = prepare(`SELECT ev.id, ev.actor_id AS "actorId", ev.target_id AS "targetId", ev.action,
+        ev.created_at AS "createdAt", actor.name AS "actorName", target.name AS "targetName"
+        FROM admin_events ev LEFT JOIN users actor ON actor.id=ev.actor_id LEFT JOIN users target ON target.id=ev.target_id
+        ORDER BY ev.created_at DESC, ev.id DESC LIMIT ? OFFSET ?`);
+    const dbSummary = prepare(`SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM sessions) AS sessions,
+        (SELECT count(*) FROM study_items WHERE kind='sessions') AS conversations,
+        (SELECT count(*) FROM study_items WHERE kind='projects') AS projects,
+        (SELECT count(*) FROM admin_events) AS events`);
     const reserveReset = prepare('INSERT INTO password_resets (user_id,token_hash,expires_at,sent_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at WHERE password_resets.sent_at<=? RETURNING user_id');
     const findReset = prepare('SELECT user_id FROM password_resets WHERE token_hash=? AND expires_at>?');
     const consumeReset = prepare('DELETE FROM password_resets WHERE token_hash=? AND expires_at>? RETURNING user_id');
@@ -43,11 +58,25 @@ function statements(prepare) {
     const accountPage = prepare(
         'SELECT u.id, u.name, u.email, u.role, u.created_at AS "createdAt", count(s.token_hash) AS sessions,' +
         ' max(s.last_seen_at) AS "lastSeenAt" FROM users u LEFT JOIN sessions s ON s.user_id=u.id AND s.expires_at>?' +
+        " WHERE (lower(u.name) LIKE ? ESCAPE '!' OR u.email LIKE ? ESCAPE '!')" +
         ' GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?'
     );
+    const matchingAccounts=prepare("SELECT count(*) AS total FROM users WHERE lower(name) LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!'");
     return { findUser, addUser, addSession, removeSession, removeExpired, findSession, touchSession, expireAttempts, hit, resetAttempts, accountStats, accountPage,
         saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications, studyItems, saveStudyItem,
-        accountId, updateProfile, passwordState, updatePassword, removeUserSessions, reserveReset, findReset, consumeReset, removeReset, expireResets };
+        accountId, updateProfile, passwordState, updatePassword, removeUserSessions, reserveReset, findReset, consumeReset, removeReset, expireResets,
+        findStudent, editStudent, deleteStudent, expireDeletedEmail, audit, auditTotal, auditPage, dbSummary, matchingAccounts };
+}
+
+const auditSchema = `
+    CREATE TABLE IF NOT EXISTS admin_events (
+        id TEXT PRIMARY KEY, actor_id TEXT, target_id TEXT, action TEXT NOT NULL, created_at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS admin_events_recent ON admin_events(created_at,id);
+`;
+
+function record(store, action, actor, target) {
+    return store.audit.run(randomUUID(),actor,target,action,Date.now());
 }
 
 const resetSchema = `
@@ -95,7 +124,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
         if (version <= 2) db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER;' + verificationSchema + 'PRAGMA user_version=3');
         if (version <= 3) db.exec(studySchema + 'PRAGMA user_version=4');
         if (version <= 4) db.exec('ALTER TABLE users ADD COLUMN avatar_icon TEXT; ALTER TABLE users ADD COLUMN avatar TEXT;' + resetSchema + 'PRAGMA user_version=5');
-        else if (version !== 5) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 5) db.exec(auditSchema + 'PRAGMA user_version=6');
+        else if (version !== 6) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -122,18 +152,21 @@ export function sqliteAuthStore(databasePath = defaultPath) {
     }
     return {
         ...store,
+        engine:'sqlite',
         addAccount(fields, session, verification) {
             return transaction(() => {
                 if (verification && store.consumeVerification.get(verification,Date.now())?.email!==fields[2]) return null;
                 const user = store.addUser.get(...fields);
                 if (user && session) saveSession(user.id, session);
+                if (user) record(store,user.role==='manager'?'manager-created':'student-created',null,user.id);
                 return user;
             });
         },
-        replaceSession(userId, session, passwordHash) {
+        replaceSession(userId, session, passwordHash, role) {
             return transaction(() => {
                 if (!store.passwordState.get(userId,passwordHash)) return false;
                 saveSession(userId, session);
+                if (role==='manager') record(store,'manager-login',userId,userId);
                 return true;
             });
         },
@@ -143,9 +176,22 @@ export function sqliteAuthStore(databasePath = defaultPath) {
                 if (!reset) return false;
                 store.updatePassword.run(salt,hash,reset.user_id);
                 store.removeUserSessions.run(reset.user_id);
+                record(store,'password-reset',reset.user_id,reset.user_id);
                 return true;
             });
         },
+        manageStudent(action,actor,id,value) {
+            return transaction(()=>{
+                const student = action==='edit' ? store.editStudent.get(value,id) : action==='delete'
+                    ? store.deleteStudent.get(id,value) : store.findStudent.get(id);
+                if (!student) return false;
+                if (action==='revoke') store.removeUserSessions.run(id);
+                if (action==='delete') store.expireDeletedEmail.run(value);
+                record(store,'student-'+action,actor,id);
+                return true;
+            });
+        },
+        record: (action,actor,target)=>record(store,action,actor,target),
         close: () => db.close()
     };
 }
@@ -172,6 +218,7 @@ const postgresSchema = `
     ${verificationSchema}
     ${studySchema}
     ${resetSchema}
+    ${auditSchema}
 `;
 
 function postgresStatements(client) {
@@ -223,19 +270,24 @@ export async function postgresAuthStore(connectionString) {
         if (session.previousDigest) await store.removeSession.run(session.previousDigest);
     }
 
+    const store = postgresStatements(pool);
     return {
-        ...postgresStatements(pool),
+        ...store,
+        engine:'postgresql',
         addAccount: (fields, session, verification) => transaction(async client => {
             const store = postgresStatements(client);
             if (verification && (await store.consumeVerification.get(verification,Date.now()))?.email!==fields[2]) return null;
             const user = await store.addUser.get(...fields);
             if (user && session) await saveSession(store,user.id,session);
+            if (user) await record(store,user.role==='manager'?'manager-created':'student-created',null,user.id);
             return user;
         }),
-        replaceSession: (userId, session, passwordHash) => transaction(async client => {
+        replaceSession: (userId, session, passwordHash, role) => transaction(async client => {
             const locked = await client.query('SELECT id FROM users WHERE id=$1 AND password_hash=$2 FOR UPDATE',[userId,passwordHash]);
             if (!locked.rowCount) return false;
-            await saveSession(postgresStatements(client),userId,session);
+            const store=postgresStatements(client);
+            await saveSession(store,userId,session);
+            if (role==='manager') await record(store,'manager-login',userId,userId);
             return true;
         }),
         resetPassword: (digest,salt,hash) => transaction(async client => {
@@ -244,8 +296,23 @@ export async function postgresAuthStore(connectionString) {
             if (!reset) return false;
             await store.updatePassword.run(salt,hash,reset.user_id);
             await store.removeUserSessions.run(reset.user_id);
+            await record(store,'password-reset',reset.user_id,reset.user_id);
             return true;
         }),
+        manageStudent: (action,actor,id,value)=>transaction(async client=>{
+            const store=postgresStatements(client);
+            if (action==='revoke') {
+                const locked=await client.query("SELECT id FROM users WHERE id=$1 AND role='student' FOR UPDATE",[id]);
+                if (!locked.rowCount) return false;
+                await store.removeUserSessions.run(id);
+            } else if (action==='delete') {
+                if (!await store.deleteStudent.get(id,value)) return false;
+                await store.expireDeletedEmail.run(value);
+            } else if (!await store.editStudent.get(value,id)) return false;
+            await record(store,'student-'+action,actor,id);
+            return true;
+        }),
+        record: (action,actor,target)=>record(store,action,actor,target),
         close: () => pool.end()
     };
 }

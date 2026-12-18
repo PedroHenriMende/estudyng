@@ -18,9 +18,28 @@
 .manager-table-scroll td:last-child {white-space:nowrap}
 .manager-online {color:var(--green);font-weight:710}
 .manager-pagination {display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:10px 16px}
+.manager-sections {display:flex;flex-wrap:wrap;gap:7px;margin-bottom:20px}
+.manager-sections .btn[aria-current=page] {border-color:var(--green);background:var(--brand-tint,var(--raised))}
+.manager-search {margin-top:14px;gap:8px}
+.manager-search label {color:var(--text)}
+.manager-search input {max-width:100%;width:min(230px,100%);border-radius:8px}
+.manager-row-actions {display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:222px}
+.btn.manager-danger {color:var(--error,#a12d2d);border-color:color-mix(in srgb,var(--error,#a12d2d) 51%,transparent)}
+.btn.manager-danger:hover {border-color:var(--error,#a12d2d)}
+.manager-dialog > p {margin:0 0 14px;overflow-wrap:anywhere}
+.manager-section-title {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px}
+.manager-health .manager-section-title {padding-inline:0}
+.manager-health-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.manager-health-card {display:grid;align-content:start;gap:12px;padding:18px}
+.manager-health-card h3 {display:flex;align-items:center;gap:7px}
+.manager-health-card dl {display:grid;gap:0;margin:0}
+.manager-health-card dl div {display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--edge)}
+.manager-health-card dt {color:var(--muted)}.manager-health-card dd {margin:0;text-align:right;font-weight:650}
+.manager-health-card > .btn {justify-self:start}
 @media (max-width:720px) {
   .manager-topbar {grid-template-columns:1fr auto;gap:5px}
   .manager-nav-label {grid-column:1/-1;grid-row:2;justify-self:start;margin-left:3px}
   .manager-stats {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .manager-stat {padding:9px}
+  .manager-health-grid {grid-template-columns:1fr}
 }

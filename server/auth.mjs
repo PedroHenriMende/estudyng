@@ -155,19 +155,41 @@ function buildAuth(store, mailer) {
             const row=await store.updateProfile.get(displayName,avatarIcon,avatar,userId);
             return row ? {status:200,user:accountDetails(row)} : {status:401,error:'Entre para continuar.'};
         },
-        async managerDashboard(requestedPage) {
+        async managerDashboard(requestedPage, search='') {
             const now = Date.now();
             const onlineSince = now-onlineWindow;
             const stats = await store.accountStats.get(now, onlineSince, now);
             const totals = Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value)]));
-            const pages = Math.max(1, Math.ceil(totals.totalAccounts/pageSize));
+            const query='%'+search.trim().toLowerCase().slice(0,100).replace(/[!%_]/g,'!$&')+'%';
+            const matches=search.trim() ? Number((await store.matchingAccounts.get(query,query)).total) : totals.totalAccounts;
+            const pages = Math.max(1, Math.ceil(matches/pageSize));
             const page = Math.min(pages, Math.max(1, Number.isSafeInteger(requestedPage) ? requestedPage : 1));
-            const accounts = (await store.accountPage.all(now, pageSize, (page-1)*pageSize)).map(account => ({
+            const accounts = (await store.accountPage.all(now, query, query, pageSize, (page-1)*pageSize)).map(account => ({
                 ...account, createdAt:Number(account.createdAt), sessions:Number(account.sessions),
                 lastSeenAt:account.lastSeenAt === null ? null : Number(account.lastSeenAt),
                 online: (account.lastSeenAt ?? 0)>=onlineSince
             }));
             return { totals, accounts, page, pages };
+        },
+        async managerAudit(requestedPage) {
+            const total=Number((await store.auditTotal.get()).total);
+            const pages=Math.max(1,Math.ceil(total/pageSize));
+            const page=Math.min(pages,Math.max(1,Number.isSafeInteger(requestedPage)?requestedPage:1));
+            const events=(await store.auditPage.all(pageSize,(page-1)*pageSize)).map(event=>({...event,createdAt:Number(event.createdAt)}));
+            return {events,page,pages};
+        },
+        async databaseHealth() {
+            const start=performance.now();
+            const row=await store.dbSummary.get();
+            return {engine:store.engine,latencyMs:Math.round(performance.now()-start),counts:Object.fromEntries(Object.entries(row).map(([key,value])=>[key,Number(value)]))};
+        },
+        async manageStudent(actor, action, {id,name,confirmation}) {
+            if (typeof id!=='string'||! /^[a-f0-9-]{36}$/i.test(id)) return {status:400,error:'Identificação de conta inválida.'};
+            const normalized=action==='edit'?normalizeName(name):normalizeEmail(confirmation);
+            if (action==='edit'&&!validName(normalized)) return {status:400,error:'Informe um nome de 2 a 80 caracteres.'};
+            if (action==='delete'&&!validEmail(normalized)) return {status:400,error:'Digite o e-mail da conta para confirmar.'};
+            return await store.manageStudent(action,actor,id,normalized) ? {status:200}
+                : {status:404,error:'Conta de aluno indisponível ou confirmação incorreta.'};
         },
         revoke,
         async studyItems(userId, kind) {
@@ -242,6 +264,15 @@ function buildAuth(store, mailer) {
             return await store.resetPassword(digest,salt,hash) ? {status:200} : invalidReset;
         },
         provisionManager(body) { return createAccount(body, 'manager'); },
+        async ensureManager(value) {
+            const email=normalizeEmail(value);
+            if (!validEmail(email) || !mailer?.available || !mailer.sendReset) return false;
+            const existing=await store.accountId.get(email);
+            if (existing) return existing.role==='manager';
+            const password=randomBytes(32).toString('base64url');
+            await createAccount({email,name:'Gerência Estudyng',password,confirmation:password},'manager');
+            return (await store.accountId.get(email))?.role==='manager';
+        },
         async login(req, body) {
             const email = normalizeEmail(body.email);
             const password = body.password;
@@ -252,10 +283,13 @@ function buildAuth(store, mailer) {
             if (blocked) return blocked;
             const user = await store.findUser.get(email);
             const hash = await hashPassword(password, user?.password_salt ?? dummySalt);
-            if (!user || !timingSafeEqual(hash, Buffer.from(user.password_hash)) || user.role!==role) return invalidCredentials;
+            if (!user || !timingSafeEqual(hash, Buffer.from(user.password_hash)) || user.role!==role) {
+                if(role==='manager') await store.record('manager-login-failed',null,user?.role==='manager'?user.id:null);
+                return invalidCredentials;
+            }
             await store.resetAttempts.run('login:account:' + clientIP(req) + ':' + email);
             const session = newSession(req);
-            if (!await store.replaceSession(user.id,session,user.password_hash)) return invalidCredentials;
+            if (!await store.replaceSession(user.id,session,user.password_hash,role)) return invalidCredentials;
             return {user:accountDetails(user),token:session.token};
         }
     };

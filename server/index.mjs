@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { byId, publicCatalog } from './catalog.mjs';
 import { runJava, grade, validateFiles } from './runner.mjs';
 import { studyProvider, studyReply, studyStatus } from './study.mjs';
+import { findStudySources } from './study-sources.mjs';
 import { createAuth, createPostgresAuth, sessionCookie } from './auth.mjs';
 import { serveJavaBrowser } from './java-browser.mjs';
 
@@ -39,7 +40,34 @@ function validateStudyItem(kind, item) {
             result && typeof result.url === 'string' && /^https?:\/\//i.test(result.url)))));
 }
 
+function createProviderProbe() {
+    let last=null;
+    let inFlight=null;
+    return async function probe() {
+        if (inFlight) return inFlight;
+        if (last && Date.now()-last.checkedAt<60000) return last;
+        const signal=AbortSignal.timeout(12000);
+        const provider=studyProvider();
+        const ai=provider==='library'?Promise.resolve('not-configured'):(async()=>{
+            try {
+                const reply=await studyReply({mode:'chat',messages:[{role:'user',content:'Responda apenas com a palavra pronto.'}]},signal);
+                return reply.text && reply.source!=='library' ? 'ok' : 'unavailable';
+            } catch(error) {
+                return ['AI_LIMIT','GROQ_LIMIT'].includes(error.code)?'limited':'unavailable';
+            }
+        })();
+        const sources=findStudySources('fotossíntese',signal).then(result=>({
+            wikipedia:result.results.some(item=>item.provider==='Wikipédia'),
+            crossref:result.results.some(item=>item.provider==='Crossref')
+        })).catch(()=>({wikipedia:false,crossref:false}));
+        inFlight=Promise.all([ai,sources]).then(([ai,result])=>last={ai,...result,checkedAt:Date.now()})
+            .finally(()=>{inFlight=null;});
+        return inFlight;
+    };
+}
+
 export function createApp({ databasePath, auth = createAuth(databasePath), secureCookies = process.env.ESTUDYNG_HTTPS === '1' } = {}) {
+    const probe=createProviderProbe();
     const app = createServer(async(req,res)=>{
         try {
             const url = new URL(req.url,'http://localhost');
@@ -53,16 +81,23 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 });
                 const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail|requestReset|resetPassword)$/)?.[1];
                 const profile = path==='/api/auth/profile' && req.method==='POST';
+                const managerRoute=path.startsWith('/api/manager/');
                 const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects)$/)?.[1];
                 let user;
                 if (!authAction) {
                     user = await auth.user(req);
                     if (!user) return json(res,401,{error:'Entre para continuar.'});
-                    if (path==='/api/manager/dashboard' && req.method==='GET') {
-                        if (user.role!=='manager') return json(res,403,{error:'Acesso exclusivo da gerência.'});
-                        return json(res,200,await auth.managerDashboard(Number(url.searchParams.get('page') ?? '1')));
+                    if (managerRoute && user.role!=='manager') return json(res,403,{error:'Acesso exclusivo da gerência.'});
+                    if (managerRoute && req.method==='GET') {
+                        const page=Number(url.searchParams.get('page')??'1');
+                        if (path==='/api/manager/dashboard') return json(res,200,await auth.managerDashboard(page,url.searchParams.get('q')??''));
+                        if (path==='/api/manager/audit') return json(res,200,await auth.managerAudit(page));
+                        if (path==='/api/manager/health') return json(res,200,{
+                            database:await auth.databaseHealth(),provider:studyProvider(),brevo:auth.passwordRecovery,
+                            browserJava:process.env.ESTUDYNG_JAVA_DISABLED==='1',checkedAt:Date.now()
+                        });
                     }
-                    if (user.role==='manager' && !profile) return json(res,403,{error:'O perfil de gerente tem acesso apenas ao painel de consulta.'});
+                    if (user.role==='manager' && !profile && !managerRoute) return json(res,403,{error:'O perfil de gerente tem acesso apenas ao painel da gerência.'});
                 }
                 if (path==='/api/exercises' && req.method==='GET') return json(res,200,publicCatalog);
                 if (path==='/api/study/status' && req.method==='GET') return json(res,200,await studyStatus());
@@ -74,7 +109,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     !/^application\/json\b/.test(req.headers['content-type']??'')) {
                     return json(res,403,{error:'Envie JSON a partir do Estudyng.'});
                 }
-                const body=await readBody(req,authAction?8192:profile?65536:studyKind?2500000:undefined);
+                const body=await readBody(req,authAction||managerRoute?8192:profile?65536:studyKind?2500000:undefined);
                 if (!body || typeof body!=='object' || Array.isArray(body)) throw new TypeError('Envio inválido.');
                 if (authAction==='logout') {
                     await auth.revoke(req);
@@ -95,6 +130,15 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 if (profile) {
                     const result=await auth.updateProfile(user.id,body);
                     return json(res,result.status,result.error?{error:result.error}:{user:result.user});
+                }
+                if (managerRoute) {
+                    const action=path.match(/^\/api\/manager\/accounts\/(edit|delete|revoke)$/)?.[1];
+                    if (action) {
+                        const result=await auth.manageStudent(user.id,action,body);
+                        return json(res,result.status,result.error?{error:result.error}:{ok:true});
+                    }
+                    if(path==='/api/manager/probe') return json(res,200,await probe());
+                    return json(res,404,{error:'Rota indisponível.'});
                 }
                 if (path==='/api/study') {
                     const request=new AbortController();
@@ -182,5 +226,10 @@ if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)
         throw new Error('Configure DATABASE_URL e as credenciais da Cloudflare Workers AI ou da Groq para iniciar a edição na nuvem.');
     }
     const auth=databaseUrl ? await createPostgresAuth(databaseUrl) : undefined;
+    const managerEmail=process.env.ESTUDYNG_MANAGER_BOOTSTRAP_EMAIL?.trim();
+    if (auth && managerEmail) {
+        if (await auth.ensureManager(managerEmail)) console.log('A conta de gerência configurada está disponível.');
+        else console.error('A conta de gerência não pôde ser ativada com a configuração informada.');
+    }
     createApp({auth}).listen(port,host,()=>console.log('Estudyng ativo na porta '+port));
 }

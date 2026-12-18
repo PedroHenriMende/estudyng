@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Eye, EyeOff, LogOut, UserRound } from 'lucide-react';
 import { api, localEdition, StudyStorage } from './state';
-import { Smoke } from './smoke';
 import { ManagerDashboard } from './manager';
 import { StudyHeroTexture, useHeroPointer } from './design/study-motion';
 import { StudyGlobe } from './design/study-globe';
@@ -202,8 +201,7 @@ function AuthPage({entry,emailVerification,passwordRecovery,onSubmit,onRecovered
   return <main className="auth-page" ref={page}>
     <div className="auth-layout">
       <aside className="auth-visual" ref={hero} data-hero-motion aria-label="Estudyng">
-        <Smoke/>
-        <div className="studio-hero-art auth-book" aria-hidden="true"/>
+        <div className="auth-aurora" aria-hidden="true"/>
         <StudyHeroTexture/>
         <Brand/>
         <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
