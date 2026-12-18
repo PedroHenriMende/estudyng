@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../server/index.mjs';
 import { localReply, studyReply } from '../server/study.mjs';
 import { findStudySources } from '../server/study-sources.mjs';
+import { generateMaterial } from '../server/study-material.mjs';
 
 const request = (mode, content) => ({ mode, messages: [{ role: 'user', content }] });
 
@@ -105,6 +106,23 @@ test('lista de professor aceita questões discursivas e envia a etapa da turma',
     });
     const result = await studyReply({...request('worksheet', 'Frações para o 6º ano'),context:{stage:'fundamental',quantity:3}});
     assert.deepEqual(result, {text:'Lista de frações',questions,source:'ai'});
+});
+
+test('jogo para a turma substitui pergunta cujas alternativas têm o mesmo valor',async t=>{
+    const original=process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY='mock-for-test';
+    t.after(()=>{if(original===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=original;});
+    const make=(prompt,options)=>({prompt,options,correct:0,feedback:'Compare as frações.'});
+    const ambiguous=make('Selecione a metade',['1/2','2/4']);
+    const valid=[make('Selecione um quarto',['1/4','1/2']),make('Selecione três oitavos',['3/8','5/8']),make('Selecione três quartos',['3/4','3/8'])];
+    const mock=t.mock.method(globalThis,'fetch',async()=>{
+        const questions=mock.mock.callCount()===0?[ambiguous,...valid.slice(0,2)]:valid;
+        return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({text:'Jogo de frações',questions})}]}]});
+    });
+    const game=await generateMaterial({kind:'game',topic:'Frações',quantity:3},true);
+    assert.equal(mock.mock.callCount(),2);
+    assert.deepEqual(game.questions.map(({prompt})=>prompt),valid.map(({prompt})=>prompt));
+    assert.deepEqual(game.questions.map(question=>question.options[question.correct]),valid.map(({options})=>options[0]));
 });
 
 test('Ollama recebe o material da turma e as dificuldades recentes no contexto', async t => {
