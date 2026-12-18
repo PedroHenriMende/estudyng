@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../server/index.mjs';
 import { createAuth } from '../server/auth.mjs';
+import { googleLogin } from '../server/google-login.mjs';
 
 const credentials = { email:'  ESTUDO@example.com  ', password:'test-auth-session-123' };
 const registration = { ...credentials, name:'Ana Estuda', confirmation:credentials.password };
@@ -65,12 +66,44 @@ test('link de acesso é único e o acesso de professor é uma sessão separada',
     } finally {await close(app);}
 });
 
-test('Gmail confirmado reaproveita a conta, as conversas e as trilhas',async()=>{
+test('OAuth exige o estado do navegador e restaura conversas e trilhas da conta confirmada',async t=>{
     let token;
     const auth=createAuth(':memory:',{available:true,send:async(_email,value)=>{token=value;}});
-    const app=createApp({auth,secureCookies:false});
-    const base=await listen(app);
     const email='estudante@gmail.com';
+    const clientId='qa-oauth.apps.googleusercontent.com', clientSecret='qa-oauth-secret';
+    const google=googleLogin({GOOGLE_OAUTH_CLIENT_ID:clientId,GOOGLE_OAUTH_CLIENT_SECRET:clientSecret,ESTUDYNG_PUBLIC_ORIGIN:'https://estudyng.example.test'});
+    let identity={email,name:'Estudante',sub:'123456789',email_verified:true};
+    let tokenExchanges=0;
+    const request=globalThis.fetch;
+    t.mock.method(globalThis,'fetch',(url,opts)=>{
+        if (url==='https://oauth2.googleapis.com/token') {
+            tokenExchanges++;
+            assert.equal(opts.body.get('client_secret'),clientSecret);
+            assert.match(opts.body.get('code_verifier'),/^[A-Za-z0-9_-]{43}$/);
+            return Response.json({access_token:'qa-access-token'});
+        }
+        if (url==='https://openidconnect.googleapis.com/v1/userinfo') {
+            assert.equal(opts.headers.Authorization,'Bearer qa-access-token');
+            return Response.json(identity);
+        }
+        return request(url,opts);
+    });
+    const app=createApp({auth,secureCookies:false,google});
+    const base=await listen(app);
+    async function startGoogle(access='') {
+        const start=await request(base+'/api/auth/google'+access,{redirect:'manual'});
+        const target=new URL(start.headers.get('location'));
+        const pending=start.headers.getSetCookie()[0];
+        assert.equal(target.origin,'https://accounts.google.com');
+        assert.equal(target.searchParams.get('client_id'),clientId);
+        assert.equal(target.searchParams.get('redirect_uri'),'https://estudyng.example.test/api/auth/google/callback');
+        assert.equal(target.searchParams.get('code_challenge_method'),'S256');
+        assert.match(pending,/HttpOnly; Secure; SameSite=Lax/);
+        const callback=state=>request(base+'/api/auth/google/callback?'+new URLSearchParams({code:'qa-code',state}),{
+            redirect:'manual',headers:{cookie:pending.split(';')[0]}
+        });
+        return {callback,state:target.searchParams.get('state')};
+    }
     try {
         await send(base,'requestEmail',{email});
         const response=await send(base,'register',{...registration,email,verificationToken:token});
@@ -82,16 +115,25 @@ test('Gmail confirmado reaproveita a conta, as conversas e as trilhas',async()=>
             const saved=await fetch(base+'/api/study/workspace/'+kind,{method:'POST',headers,body:JSON.stringify({item,previous:null})});
             assert.equal(saved.status,200);
         }
-        const fakeRequest={headers:{},socket:{remoteAddress:'127.0.0.1'}};
-        const google=await auth.googleLogin(fakeRequest,{email,name:'Estudante',sub:'123456789'},true);
-        assert.equal(google.user.id,user.id);
-        const nextHeaders={cookie:'estudyng_session='+google.token};
-        assert.equal((await (await fetch(base+'/api/auth/session',{headers:nextHeaders})).json()).user.teacherMode,true);
+        const {callback,state}=await startGoogle('?access=teacher');
+        const rejected=await callback('a'.repeat(43));
+        assert.equal(rejected.headers.get('location'),'/#/professor/entrar?google=failed');
+        assert.equal(tokenExchanges,0);
+        const entered=await callback(state);
+        assert.equal(entered.headers.get('location'),'/#/professor');
+        const nextHeaders={cookie:entered.headers.getSetCookie()[1].split(';')[0]};
+        const session=await (await fetch(base+'/api/auth/session',{headers:nextHeaders})).json();
+        assert.equal(session.user.id,user.id);
+        assert.equal(session.user.teacherMode,true);
         for (const [kind,item] of [['projects',trail],['sessions',chat]]) {
             const items=await (await fetch(base+'/api/study/workspace/'+kind,{headers:nextHeaders})).json();
             assert.deepEqual(items,[item]);
         }
-        assert.equal((await auth.googleLogin(fakeRequest,{email,name:'Outra conta',sub:'987456123'},false)).status,401);
+        identity={...identity,sub:'987456123'};
+        const other=await startGoogle();
+        const rejectedIdentity=await other.callback(other.state);
+        assert.equal(rejectedIdentity.headers.get('location'),'/#/entrar?google=failed');
+        assert.equal(rejectedIdentity.headers.getSetCookie().length,1);
     } finally {await close(app);}
 });
 
