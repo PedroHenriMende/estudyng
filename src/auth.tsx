@@ -233,6 +233,7 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLog
           : byEmail ? <EmailAccessForm key={entry} token={query.get('token')} onLogin={onEmailLogin}/>
           : <AuthForm key={entry} register={isSignup(entry)} manager={manager} teacher={teacher} googleLogin={googleLogin} googleFailed={query.get('google')==='failed'} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
             emailLogin={emailLogin} token={isSignup(entry) ? query.get('confirmar') : null} onSubmit={onSubmit}/>}
+        <nav className="auth-legal" aria-label="Informações públicas"><a href="/sobre">Sobre</a><a href="/privacidade">Privacidade</a><a href="/termos">Termos de uso</a></nav>
       </section>
     </div>
   </main>;

@@ -68,6 +68,11 @@
 .auth-form-content>p {margin-top:10px;color:#4d5f45;font-size:14px}
 .auth-google {display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;width:100%;border:1px solid #747775;border-radius:22px;background:#fff;color:#1f1f1f;font:500 14px Arial,sans-serif;margin:8px 0 14px}
 .auth-google:hover {background:#f3f6fc}
+.auth-legal,.public-info nav {display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:18px;font-size:13px}
+.auth-legal a,.public-info a:not(.auth-brand):not(.btn) {color:#315620;text-decoration:underline;text-underline-offset:3px}
+.public-info .auth-pane {display:grid;gap:14px;width:min(100%,720px);overflow-wrap:anywhere}
+.public-info .btn {justify-self:start}
+.public-info h2 {font-size:1.2rem;margin-top:4px}
 .auth-form {margin:24px 0 16px}
 .auth-form fieldset {display:grid;gap:13px;margin:0;padding:0;border:0;min-width:0}
 .auth-field {display:grid;gap:5px;color:#283822;font-size:13px;font-weight:660}

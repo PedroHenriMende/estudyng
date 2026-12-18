@@ -14,6 +14,7 @@ import './styles.css';
 import { StudyStudio } from './study';
 import { MaterialStudio } from './material-studio';
 import { ClassGame } from './class-game';
+import { PublicInfo } from './public-info';
 import { StudyRobot } from './study-companion';
 import { ProgressDashboard } from './progress-dashboard';
 import { StudyIntro } from './design/study-intro';
@@ -544,12 +545,14 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
 
 function Root() {
   const gameCode=()=>location.hash.match(/^#\/turma\/([\w-]{16})$/)?.[1];
+  const info=location.pathname.replace(/^\/|\/$/g,'');
   const [code,setCode]=useState(gameCode);
   useEffect(()=>{
     const update=()=>setCode(gameCode());
     window.addEventListener('hashchange',update);
     return ()=>window.removeEventListener('hashchange',update);
   },[]);
+  if (!localEdition&&(info==='sobre'||info==='privacidade'||info==='termos')) return <PublicInfo page={info}/>;
   if (code&&!localEdition) return <ClassGame key={code} code={code}/>;
   return <SessionGate>{(account,logout,onProfile)=>account?.teacherMode&&logout&&onProfile
     ? <div className="shell teacher-area">
