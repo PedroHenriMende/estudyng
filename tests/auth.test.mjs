@@ -22,6 +22,57 @@ function send(base, route, body, headers = {}) {
     });
 }
 
+test('edição de perfil altera somente a conta da sessão e rejeita imagens externas',async()=>{
+    const app=createApp({databasePath:':memory:',secureCookies:false});
+    const base=await listen(app);
+    try {
+        const created=await send(base,'register',registration);
+        const second=await send(base,'register',{...registration,email:'outra-conta@example.com'});
+        const session = response=>({cookie:response.headers.get('set-cookie').split(';')[0]});
+        const {user:other}=await second.json();
+        const payload={name:'Ana de Lima',avatar:null,avatarIcon:'planet',id:other.id};
+        assert.equal((await send(base,'profile',payload)).status,401);
+        assert.equal((await send(base,'profile',{...payload,avatar:'https://example.com/photo.jpg'},session(created))).status,400);
+        const {user}=await (await send(base,'profile',payload,session(created))).json();
+        assert.equal(user.name,'Ana de Lima');
+        assert.equal(user.avatarIcon,'planet');
+        assert.deepEqual((await (await fetch(base+'/api/auth/session',{headers:session(second)})).json()).user,other);
+        const signedIn=await send(base,'login',credentials);
+        assert.deepEqual((await signedIn.json()).user,user);
+    } finally { await close(app); }
+});
+
+test('recuperação usa resposta genérica, link de uso único e encerra sessões anteriores',async()=>{
+    let deliverReset;
+    const delivery=new Promise(resolve=>{deliverReset=resolve;});
+    let verificationToken;
+    const mailer={available:true,send:async (_email,token)=>{verificationToken=token;},
+        sendReset:async (email,token,role)=>{deliverReset({email,token,role});}};
+    const app=createApp({auth:createAuth(':memory:',mailer),secureCookies:false});
+    const base=await listen(app);
+    try {
+        await send(base,'requestEmail',{email:credentials.email});
+        const registered=await send(base,'register',{...registration,verificationToken});
+        assert.equal(registered.status,201);
+        const cookie=registered.headers.get('set-cookie').split(';')[0];
+        const existing=await send(base,'requestReset',{email:credentials.email});
+        const missing=await send(base,'requestReset',{email:'ausente@example.com'});
+        assert.equal(existing.status,202);
+        assert.equal(missing.status,202);
+        assert.deepEqual(await existing.json(),await missing.json());
+        const {token,email,role}=await delivery;
+        assert.equal(email,'estudo@example.com');
+        assert.equal(role,'student');
+        const update={token,password:'nova-senha-estudyng-123',confirmation:'nova-senha-estudyng-123'};
+        assert.equal((await send(base,'resetPassword',{...update,confirmation:'errada'})).status,400);
+        const outcomes=await Promise.all([send(base,'resetPassword',update),send(base,'resetPassword',update)]);
+        assert.deepEqual(outcomes.map(response=>response.status).sort(),[200,400]);
+        assert.deepEqual(await (await fetch(base+'/api/auth/session',{headers:{cookie}})).json(),{user:null,emailVerification:true,passwordRecovery:true});
+        assert.equal((await send(base,'login',credentials)).status,401);
+        assert.equal((await send(base,'login',{...credentials,password:update.password})).status,200);
+    } finally { await close(app); }
+});
+
 test('conversas e projetos pertencem à conta e preservam gravações concorrentes', async () => {
     const app = createApp({databasePath:':memory:',secureCookies:false});
     const base = await listen(app);

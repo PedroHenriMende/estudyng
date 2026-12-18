@@ -11,6 +11,7 @@ import { StudyGames } from './study-games';
 import { QuestionPractice } from './question-practice';
 import { StudyCrowd, StudyHeroTexture, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
 import { StudyWorkflow } from './design/experiences';
+import { StudyGlobe } from './design/study-globe';
 import './study.css';
 
 const modes = [
@@ -303,6 +304,7 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
         </div>
       </div>
       <div className="studio-hero-art" aria-hidden="true"/>
+      <StudyGlobe/>
       <StudyCrowd/>
     </section>
 
@@ -349,6 +351,8 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
             {modes.map(option => <button key={option.id} type="button" aria-pressed={mode === option.id}
               disabled={pending} onClick={() => setMode(option.id)}><option.icon size={16}/>{option.label}</button>)}
           </div>
+          <div className="study-prompt-field" data-thinking={pending}>
+          <span className="study-prompt-orb" aria-hidden="true"><i/><i/><i/></span>
           <textarea ref={input} aria-label="Seu objetivo de estudo" value={prompt} onChange={event => setPrompt(event.target.value)}
             onKeyDown={event => {
               if (mode==='chat' && event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -358,6 +362,7 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
             }}
             placeholder={mode==='worksheet'?'Informe a disciplina, a série e o tema da lista…':mode==='chat'?'Envie uma dúvida ou continue a conversa…':'Qual matéria ou tema você quer estudar?'}
             maxLength={1200} disabled={pending} />
+          </div>
           {canAttach && <div className="study-pdf">
             {pdf && cloudProvider && <span>Os trechos usados na atividade serão enviados à {cloudProvider}.</span>}
             {pdf && <span className="study-pdf-file" title={pdf.name}>
@@ -415,7 +420,7 @@ export function StudyStudio({ progress, section, visible }: {progress: Progress;
               : <button className="study-send" type="submit" disabled={!history.ready || conversationFull || readingPdf || (!prompt.trim() && !pdf)} aria-label="Enviar objetivo"><ArrowUp size={20}/></button>}
           </div>
         </form>
-        {pending && <p className="study-note study-loading-line" role="status"><StudyLoader variant={mode==='chat'?'dots':'pixels'}/>{showResearch && searchTopic.trim() ? 'Pesquisando fontes e preparando a resposta…' : mode==='chat' ? 'O tutor está respondendo…' : 'Preparando sua atividade…'}</p>}
+        {pending && <p className="study-note study-loading-line" role="status">{showResearch && searchTopic.trim() ? 'Pesquisando fontes e preparando a resposta…' : mode==='chat' ? 'O tutor está respondendo…' : 'Preparando sua atividade…'}</p>}
         {error && <p className="study-note study-error" role="alert">{error}</p>}
         {conversationFull && <p className="study-note">Esta conversa chegou ao limite. <button className="btn tiny" type="button" onClick={()=>startSession()}>Iniciar nova conversa</button></p>}
         {source==='local-ai'&&localAvailable===false&&<p className="study-note">Abra o Ollama com o modelo configurado para começar.</p>}

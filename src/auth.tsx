@@ -7,19 +7,22 @@ import { ManagerDashboard } from './manager';
 import { StudyHeroTexture, useHeroPointer } from './design/study-motion';
 import { AccessGlass } from './design/access-glass';
 import { AuthDots, AuthLoadingBar } from './design/auth-loader';
+import { AccountAvatar, ProfileDialog } from './profile';
 import './auth.css';
 
-export type Account = { id: string; name: string; email: string; role: 'student' | 'manager' };
-type SessionResponse = { user: Account | null; emailVerification?:boolean };
+export type Account = { id: string; name: string; email: string; role: 'student' | 'manager'; avatarIcon?:string; avatar?:string };
+type SessionResponse = { user: Account | null; emailVerification?:boolean; passwordRecovery?:boolean };
 type Screen = 'checking' | 'unavailable' | 'ready';
 
 const studentLogin = '#/entrar';
 const studentSignup = '#/cadastro';
 const managerLogin = '#/gerente/entrar';
 const managerHome = '#/gerente/painel';
+const recoveryPath = '#/recuperar-senha';
 const isManagerPath = () => /^#\/gerente(?:\/|$)/.test(location.hash);
 const isSignup = (hash:string) => hash===studentSignup || hash.startsWith(studentSignup+'?');
-const authPath = () => isManagerPath() ? managerLogin : isSignup(location.hash) ? location.hash : studentLogin;
+const isRecovery = (hash:string) => hash===recoveryPath || hash.startsWith(recoveryPath+'?');
+const authPath = () => isManagerPath() ? managerLogin : isSignup(location.hash)||isRecovery(location.hash) ? location.hash : studentLogin;
 const privateHome = '#/dashboard';
 const sessionChangeKey = 'estudyng.session.changed';
 
@@ -34,13 +37,14 @@ function notifyOtherTabs() {
 }
 
 export function SessionGate({ children }: {
-  children: (account?: Account, logout?: () => Promise<void>) => ReactNode;
+  children: (account?: Account, logout?: () => Promise<void>, onProfile?: (account:Account)=>void) => ReactNode;
 }) {
   const [screen, setScreen] = useState<Screen>('checking');
   const [user, setUser] = useState<Account | null>(null);
   const [version, setVersion] = useState(0);
   const [entry, setEntry] = useState(authPath);
   const [emailVerification,setEmailVerification]=useState(false);
+  const [passwordRecovery,setPasswordRecovery]=useState(false);
   const register = isSignup(entry);
   const manager = entry === managerLogin;
 
@@ -49,7 +53,8 @@ export function SessionGate({ children }: {
     let current = true;
     api<SessionResponse>('auth/session').then(session => {
       if (!current) return;
-      if (session.user) {
+      if (isRecovery(location.hash)) setEntry(location.hash);
+      else if (session.user) {
         if (session.user.role==='manager') replaceHash(managerHome);
         else if (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin) replaceHash(privateHome);
       } else {
@@ -59,6 +64,7 @@ export function SessionGate({ children }: {
       }
       setUser(session.user);
       setEmailVerification(Boolean(session.emailVerification));
+      setPasswordRecovery(Boolean(session.passwordRecovery));
       setScreen('ready');
     }).catch(() => { if (current) setScreen('unavailable'); });
     return () => { current = false; };
@@ -73,9 +79,11 @@ export function SessionGate({ children }: {
       setUser(null);
     };
     const switchRoute = () => {
+      if (isRecovery(location.hash)) { setEntry(location.hash);return; }
       if (user) {
         if (user.role==='manager' && location.hash!==managerHome) replaceHash(managerHome);
         else if (user.role==='student' && (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin)) location.hash = privateHome;
+        setEntry(authPath());
       } else {
         const target = authPath();
         if (location.hash !== target) replaceHash(target);
@@ -98,8 +106,8 @@ export function SessionGate({ children }: {
   }, [user]);
 
   useEffect(() => {
-    if (!localEdition && !user) document.title = (register ? 'Criar conta' : manager ? 'Gerência' : 'Entrar') + ' · Estudyng';
-  }, [register, manager, user]);
+    if (!localEdition && (!user||isRecovery(entry))) document.title = (isRecovery(entry)?'Recuperar senha':register ? 'Criar conta' : manager ? 'Gerência' : 'Entrar') + ' · Estudyng';
+  }, [entry, register, manager, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -148,10 +156,10 @@ export function SessionGate({ children }: {
     notifyOtherTabs();
   }
 
-  if (user?.role==='manager') return <ManagerDashboard accountMenu={<AccountMenu account={user} logout={logout}/>}/>;
-  return user
-    ? <StudyStorage.Provider value={'javalab.account.'+user.id+'.'} key={user.id}>{children(user, logout)}</StudyStorage.Provider>
-    : <AuthPage entry={entry} emailVerification={emailVerification} onSubmit={login}/>;
+  if (!user || isRecovery(entry)) return <AuthPage entry={entry} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
+    onSubmit={login} onRecovered={()=>{setUser(null);notifyOtherTabs();}}/>;
+  if (user.role==='manager') return <ManagerDashboard accountMenu={<AccountMenu account={user} logout={logout} onProfile={setUser}/>}/>;
+  return <StudyStorage.Provider value={'javalab.account.'+user.id+'.'} key={user.id}>{children(user, logout, setUser)}</StudyStorage.Provider>;
 }
 
 function Brand() {
@@ -174,10 +182,16 @@ function PasswordField({ name, label, newPassword }: {name: string; label: strin
 
 type AuthSubmit = (fields: Record<string,string>)=>Promise<void>;
 
-function AuthPage({entry,emailVerification,onSubmit}: {entry:string; emailVerification:boolean; onSubmit:AuthSubmit}) {
+function AuthPage({entry,emailVerification,passwordRecovery,onSubmit,onRecovered}: {
+  entry:string; emailVerification:boolean; passwordRecovery:boolean; onSubmit:AuthSubmit; onRecovered:()=>void;
+}) {
   const hero=useHeroPointer();
+  const formGlass=useHeroPointer();
   const page=useRef<HTMLElement>(null);
   const lastEntry=useRef(entry);
+  const recovery=isRecovery(entry);
+  const query=new URLSearchParams(entry.split('?')[1]??'');
+  const manager=entry===managerLogin || (recovery&&query.get('gerencia')==='1');
   useEffect(()=>{
     if (lastEntry.current===entry) return;
     lastEntry.current=entry;
@@ -193,16 +207,19 @@ function AuthPage({entry,emailVerification,onSubmit}: {entry:string; emailVerifi
         <Brand/>
         <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
       </aside>
-      <section className="auth-pane" aria-labelledby="auth-title">
-        <AccessGlass manager={entry===managerLogin} studentHref={studentLogin} managerHref={managerLogin}/>
-        <AuthForm key={entry} register={isSignup(entry)} manager={entry===managerLogin} emailVerification={emailVerification}
-          token={isSignup(entry) ? new URLSearchParams(entry.slice(studentSignup.length)).get('confirmar') : null} onSubmit={onSubmit}/>
+      <section className="auth-pane" ref={formGlass} data-hero-motion aria-labelledby="auth-title">
+        {!recovery&&<AccessGlass manager={manager} studentHref={studentLogin} managerHref={managerLogin}/>}
+        {recovery ? <RecoveryForm key={entry} token={query.get('token')} manager={manager} onRecovered={onRecovered}/>
+          : <AuthForm key={entry} register={isSignup(entry)} manager={manager} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
+            token={isSignup(entry) ? query.get('confirmar') : null} onSubmit={onSubmit}/>}
       </section>
     </div>
   </main>;
 }
 
-function AuthForm({register,manager,emailVerification,token,onSubmit}: {register:boolean; manager:boolean; emailVerification:boolean; token:string|null; onSubmit:AuthSubmit}) {
+function AuthForm({register,manager,emailVerification,passwordRecovery,token,onSubmit}: {
+  register:boolean; manager:boolean; emailVerification:boolean; passwordRecovery:boolean; token:string|null; onSubmit:AuthSubmit;
+}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [sent,setSent]=useState(false);
@@ -243,6 +260,7 @@ function AuthForm({register,manager,emailVerification,token,onSubmit}: {register
             {register&&!requestEmail&&<label className="auth-field">Nome<input name="name" autoComplete="name" minLength={2} maxLength={80} required placeholder="Seu nome"/></label>}
             {token===null&&<label className="auth-field">E-mail<input name="email" type="email" autoComplete="email" maxLength={254} required placeholder="voce@exemplo.com"/></label>}
             {!requestEmail&&<PasswordField name="password" label="Senha" newPassword={register}/>}
+            {!register&&passwordRecovery&&<a className="auth-forgot" href={recoveryPath+(manager?'?gerencia=1':'')}>Esqueci minha senha</a>}
             {register&&!requestEmail&&<PasswordField name="confirmation" label="Confirmar senha" newPassword/>}
             {error&&<p className="auth-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit">
@@ -259,9 +277,47 @@ function AuthForm({register,manager,emailVerification,token,onSubmit}: {register
       </div>;
 }
 
-export function AccountMenu({account,logout}: {account: Account; logout: () => Promise<void>}) {
+function RecoveryForm({token,manager,onRecovered}: {token:string|null;manager:boolean;onRecovered:()=>void}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [done,setDone]=useState(false);
+  const loginHref=manager?managerLogin:studentLogin;
+  const requestHref=recoveryPath+(manager?'?gerencia=1':'');
+
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const data=Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);setError('');
+    try {
+      if (token===null) await api('auth/requestReset',{email:data.email});
+      else {
+        await api('auth/resetPassword',{token,password:data.password,confirmation:data.confirmation});
+        onRecovered();
+      }
+      setDone(true);
+    } catch (reason) {setError(reason instanceof Error?reason.message:'Não foi possível continuar. Tente novamente.');}
+    finally {setBusy(false);}
+  }
+
+  return <div className="auth-form-content">
+    <h1 id="auth-title" tabIndex={-1}>{done?(token===null?'Confira sua caixa de entrada':'Senha atualizada'):token===null?'Recupere sua senha':'Escolha uma nova senha'}</h1>
+    {done ? <p role="status">{token===null?'Se o e-mail estiver cadastrado, você receberá um link válido por 30 minutos. Confira também o spam.':'As sessões anteriores foram encerradas. Entre com a nova senha.'}</p>
+      : <form className="auth-form" onSubmit={submit} aria-busy={busy}><fieldset disabled={busy}>
+        {token===null?<label className="auth-field">E-mail da conta<input name="email" type="email" autoComplete="email" maxLength={254} required placeholder="voce@exemplo.com"/></label>
+          : <><PasswordField name="password" label="Nova senha" newPassword/><PasswordField name="confirmation" label="Confirmar nova senha" newPassword/></>}
+        {error&&<p className="auth-error" role="alert">{error}</p>}
+        <button className="auth-submit" type="submit">{busy?<><AuthDots/> Aguarde…</>:<>{token===null?'Enviar link':'Salvar nova senha'} <ArrowRight size={18}/></>}</button>
+      </fieldset></form>}
+    {token!==null&&!done&&<p className="auth-switch"><a href={requestHref}>Solicitar outro link</a></p>}
+    <p className="auth-switch"><a href={loginHref}>Voltar para o login</a></p>
+  </div>;
+}
+
+export function AccountMenu({account,logout,onProfile}: {account: Account; logout: () => Promise<void>;onProfile:(user:Account)=>void}) {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [editing,setEditing]=useState(false);
   const menu=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{
     const close=(event: PointerEvent)=>{
@@ -270,21 +326,22 @@ export function AccountMenu({account,logout}: {account: Account; logout: () => P
     document.addEventListener('pointerdown',close);
     return ()=>document.removeEventListener('pointerdown',close);
   },[]);
-  return <details className="account-menu" ref={menu} onKeyDown={event=>{
+  return <><details className="account-menu" ref={menu} onKeyDown={event=>{
     if (event.key==='Escape'&&event.currentTarget.open) {
       event.currentTarget.open=false;
       event.currentTarget.querySelector('summary')?.focus();
     }
   }}>
-    <summary aria-label={'Conta de '+account.name}><UserRound size={16}/><span>{account.name}</span><ChevronDown size={13}/></summary>
+    <summary aria-label={'Conta de '+account.name}><AccountAvatar avatar={account.avatar} icon={account.avatarIcon}/><span>{account.name}</span><ChevronDown size={13}/></summary>
     <div className="account-dropdown">
       <strong>{account.name}</strong><small>{account.email}</small>
       {error&&<p className="error-text" role="alert">{error}</p>}
+      <button className="btn" type="button" onClick={()=>{if(menu.current)menu.current.open=false;setEditing(true);}}><UserRound size={16}/> Editar perfil</button>
       <button className="btn" type="button" disabled={busy} onClick={async()=>{
         setError('');setBusy(true);
         try { await logout(); }
         catch { setError('Não foi possível sair. Tente novamente.');setBusy(false); }
       }}><LogOut size={16}/>{busy?'Saindo…':'Sair'}</button>
     </div>
-  </details>;
+  </details>{editing&&<ProfileDialog account={account} onSave={onProfile} close={()=>{setEditing(false);menu.current?.querySelector('summary')?.focus();}}/>}</>;
 }

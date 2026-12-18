@@ -11,20 +11,27 @@ export function verificationMailer(env = process.env) {
             (publicUrl.protocol === 'http:' && ['127.0.0.1','localhost'].includes(publicUrl.hostname)));
     if (!configured) return { available:false };
 
-    return {
-        available:true,
-        async send(email, token) {
-            const url = origin + '/#/cadastro?confirmar=' + token;
+    async function deliver(email, subject, instructions, url) {
             const response = await fetch('https://api.brevo.com/v3/smtp/email',{
                 method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
                 headers:{'api-key':key,'content-type':'application/json',accept:'application/json'},
                 body:JSON.stringify({
-                    sender:{name:'Estudyng',email:from},to:[{email}],subject:'Confirme seu e-mail no Estudyng',
-                    textContent:'Abra este link para confirmar seu e-mail e escolher sua senha no Estudyng:\n\n' + url +
+                    sender:{name:'Estudyng',email:from},to:[{email}],subject,
+                    textContent:instructions + '\n\n' + url +
                         '\n\nO link expira em 30 minutos e só pode ser usado uma vez. Se você não fez este pedido, ignore a mensagem.'
                 })
             });
             if (!response.ok) throw new Error('Brevo HTTP ' + response.status);
+    }
+    return {
+        available:true,
+        send(email,token) {
+            return deliver(email,'Confirme seu e-mail no Estudyng','Abra este link para confirmar seu e-mail e escolher sua senha no Estudyng:',
+                origin + '/#/cadastro?confirmar=' + token);
+        },
+        sendReset(email,token,role) {
+            return deliver(email,'Redefina sua senha do Estudyng','Abra este link para escolher uma nova senha para sua conta:',
+                origin + '/#/recuperar-senha?token=' + token + (role==='manager'?'&gerencia=1':''));
         }
     };
 }

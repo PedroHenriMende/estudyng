@@ -16,6 +16,37 @@ const invalidCredentials = { status: 401, error: 'E-mail ou senha inválidos.' }
 const invalidVerification = { status:400, error:'Link de confirmação inválido, expirado ou já usado. Solicite um novo e-mail.' };
 const verificationLifetime = 30 * 60 * 1000;
 const verificationCooldown = 60 * 1000;
+const invalidReset = {status:400,error:'Link inválido, expirado ou já usado. Solicite outro link.'};
+const avatarIcons = new Set(['sparkles','book','rocket','planet','leaf','gamepad']);
+
+function accountDetails({id,name,email,role,avatar_icon,avatar}) {
+    return {id,name,email,role,...(avatar_icon && {avatarIcon:avatar_icon}),...(avatar && {avatar})};
+}
+
+function validAvatar(avatar) {
+    if (avatar === null) return true;
+    const prefix='data:image/jpeg;base64,';
+    if (typeof avatar!=='string'||!avatar.startsWith(prefix)||avatar.length>64000) return false;
+    const base64=avatar.slice(prefix.length);
+    const bytes=Buffer.from(base64,'base64');
+    return bytes.length>4 && bytes.toString('base64')===base64 && bytes[0]===255 && bytes[1]===216 &&
+        bytes[2]===255 && bytes.at(-2)===255 && bytes.at(-1)===217;
+}
+
+function normalizeName(value) {
+    return typeof value==='string'?value.trim().replace(/\s+/g,' '):'';
+}
+
+function validName(name) {
+    return name.length>=2 && name.length<=80 && !/[\u0000-\u001f\u007f]/.test(name);
+}
+
+function passwordError(password,confirmation) {
+    if (typeof password!=='string'||password.length<8||password.length>128||!password.trim())
+        return {status:400,error:'Use uma senha de 8 a 128 caracteres.'};
+    if (password!==confirmation) return {status:400,error:'As senhas precisam ser iguais.'};
+    return null;
+}
 
 function normalizeEmail(value) {
     return typeof value === 'string' ? value.trim().normalize('NFC').toLowerCase() : '';
@@ -81,18 +112,16 @@ function buildAuth(store, mailer) {
 
     async function createAccount(body, role, req, verified) {
         const email = verified?.email ?? normalizeEmail(body.email);
-        const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+        const name = normalizeName(body.name);
         const password = body.password;
         if (!validEmail(email)) {
             return { status: 400, error: 'Informe um e-mail válido.' };
         }
-        if (name.length < 2 || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
+        if (!validName(name)) {
             return { status: 400, error: 'Informe um nome de 2 a 80 caracteres.' };
         }
-        if (typeof password !== 'string' || password.length < 8 || password.length > 128 || !password.trim()) {
-            return { status: 400, error: 'Use uma senha de 8 a 128 caracteres.' };
-        }
-        if (password !== body.confirmation) return { status: 400, error: 'As senhas precisam ser iguais.' };
+        const malformed=passwordError(password,body.confirmation);
+        if (malformed) return malformed;
         const blocked = req && await limit(req, 'register', email);
         if (blocked) return blocked;
         const salt = randomBytes(16);
@@ -106,6 +135,7 @@ function buildAuth(store, mailer) {
 
     return {
         emailVerification: Boolean(mailer),
+        passwordRecovery: Boolean(mailer?.available && mailer.sendReset),
         close() { return store.close(); },
         async user(req) {
             const token = sessionToken(req);
@@ -114,9 +144,16 @@ function buildAuth(store, mailer) {
             const hash = hashToken(token);
             const session = await store.findSession.get(hash, now);
             if (!session) return null;
-            const { last_seen_at, ...user } = session;
-            if (now - last_seen_at >= heartbeatInterval) await store.touchSession.run(now, hash, now, now-heartbeatInterval);
-            return user;
+            if (now - session.last_seen_at >= heartbeatInterval) await store.touchSession.run(now, hash, now, now-heartbeatInterval);
+            return accountDetails(session);
+        },
+        async updateProfile(userId, {name,avatarIcon,avatar}) {
+            const displayName=normalizeName(name);
+            if (!validName(displayName)) return {status:400,error:'Informe um nome de 2 a 80 caracteres.'};
+            if (!(avatarIcon===null || avatarIcons.has(avatarIcon)) || !validAvatar(avatar))
+                return {status:400,error:'Escolha um ícone ou uma imagem de perfil válida.'};
+            const row=await store.updateProfile.get(displayName,avatarIcon,avatar,userId);
+            return row ? {status:200,user:accountDetails(row)} : {status:401,error:'Entre para continuar.'};
         },
         async managerDashboard(requestedPage) {
             const now = Date.now();
@@ -171,6 +208,39 @@ function buildAuth(store, mailer) {
             if (!verified) return invalidVerification;
             return createAccount(body,'student',req,{email:verified.email,digest});
         },
+        async requestReset(req, body) {
+            if (!mailer?.available || !mailer.sendReset) return {status:503,error:'A recuperação por e-mail está indisponível.'};
+            const email=normalizeEmail(body.email);
+            if (!validEmail(email)) return {status:400,error:'Informe um e-mail válido.'};
+            const blocked=await limit(req,'password-reset-request',email);
+            if (blocked) return blocked;
+            const now=Date.now();
+            const allowed=await store.hit.get('password-reset:address:'+hashToken(email),now+2*verificationLifetime,4);
+            const account=await store.accountId.get(email);
+            if (allowed && account) {
+                const token=randomBytes(32).toString('base64url');
+                const digest=hashToken(token);
+                await store.expireResets.run(now);
+                const reserved=await store.reserveReset.get(account.id,digest,now+verificationLifetime,now,now-verificationCooldown);
+                if (reserved) void Promise.resolve().then(()=>mailer.sendReset(email,token,account.role)).catch(async()=>{
+                    console.error('Não foi possível enviar o e-mail de recuperação.');
+                    await store.removeReset.run(digest);
+                }).catch(()=>console.error('Não foi possível limpar o link de recuperação.'));
+            }
+            return {status:202};
+        },
+        async resetPassword(req, {token,password,confirmation}) {
+            const blocked=await limit(req,'password-reset-use','');
+            if (blocked) return blocked;
+            const malformed=passwordError(password,confirmation);
+            if (malformed) return malformed;
+            if (typeof token!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(token)) return invalidReset;
+            const digest=hashToken(token);
+            if (!await store.findReset.get(digest,Date.now())) return invalidReset;
+            const salt=randomBytes(16);
+            const hash=await hashPassword(password,salt);
+            return await store.resetPassword(digest,salt,hash) ? {status:200} : invalidReset;
+        },
         provisionManager(body) { return createAccount(body, 'manager'); },
         async login(req, body) {
             const email = normalizeEmail(body.email);
@@ -185,8 +255,8 @@ function buildAuth(store, mailer) {
             if (!user || !timingSafeEqual(hash, Buffer.from(user.password_hash)) || user.role!==role) return invalidCredentials;
             await store.resetAttempts.run('login:account:' + clientIP(req) + ':' + email);
             const session = newSession(req);
-            await store.replaceSession(user.id, session);
-            return {user:{id:user.id,name:user.name,email:user.email,role:user.role},token:session.token};
+            if (!await store.replaceSession(user.id,session,user.password_hash)) return invalidCredentials;
+            return {user:accountDetails(user),token:session.token};
         }
     };
 }

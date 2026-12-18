@@ -48,9 +48,11 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
             if (path==='/healthz' && req.method==='GET') return json(res,200,{ok:true});
             if (path.startsWith('/api/')) {
                 if (path==='/api/auth/session' && req.method==='GET') return json(res,200,{
-                    user:await auth.user(req), ...(auth.emailVerification && {emailVerification:true})
+                    user:await auth.user(req), ...(auth.emailVerification && {emailVerification:true}),
+                    ...(auth.passwordRecovery && {passwordRecovery:true})
                 });
-                const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail)$/)?.[1];
+                const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail|requestReset|resetPassword)$/)?.[1];
+                const profile = path==='/api/auth/profile' && req.method==='POST';
                 const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects)$/)?.[1];
                 let user;
                 if (!authAction) {
@@ -60,7 +62,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                         if (user.role!=='manager') return json(res,403,{error:'Acesso exclusivo da gerência.'});
                         return json(res,200,await auth.managerDashboard(Number(url.searchParams.get('page') ?? '1')));
                     }
-                    if (user.role==='manager') return json(res,403,{error:'O perfil de gerente tem acesso apenas ao painel de consulta.'});
+                    if (user.role==='manager' && !profile) return json(res,403,{error:'O perfil de gerente tem acesso apenas ao painel de consulta.'});
                 }
                 if (path==='/api/exercises' && req.method==='GET') return json(res,200,publicCatalog);
                 if (path==='/api/study/status' && req.method==='GET') return json(res,200,await studyStatus());
@@ -72,7 +74,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     !/^application\/json\b/.test(req.headers['content-type']??'')) {
                     return json(res,403,{error:'Envie JSON a partir do Estudyng.'});
                 }
-                const body=await readBody(req,authAction?8192:studyKind?2500000:undefined);
+                const body=await readBody(req,authAction?8192:profile?65536:studyKind?2500000:undefined);
                 if (!body || typeof body!=='object' || Array.isArray(body)) throw new TypeError('Envio inválido.');
                 if (authAction==='logout') {
                     await auth.revoke(req);
@@ -82,9 +84,17 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 if (authAction) {
                     const result = await auth[authAction](req,body);
                     if (result.error) return json(res,result.status,{error:result.error});
-                    if (authAction==='requestEmail') return json(res,202,{ok:true});
+                    if (authAction==='requestEmail'||authAction==='requestReset') return json(res,202,{ok:true});
+                    if (authAction==='resetPassword') {
+                        res.setHeader('Set-Cookie',sessionCookie(null,secure));
+                        return json(res,200,{ok:true});
+                    }
                     res.setHeader('Set-Cookie',sessionCookie(result.token,secure));
                     return json(res,authAction==='register'?201:200,{user:result.user});
+                }
+                if (profile) {
+                    const result=await auth.updateProfile(user.id,body);
+                    return json(res,result.status,result.error?{error:result.error}:{user:result.user});
                 }
                 if (path==='/api/study') {
                     const request=new AbortController();
@@ -139,7 +149,10 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
             try {
                 const body=await readFile(filename);
                 const headers = {'Content-Type':mime[extname(filename)]??'application/octet-stream','X-Content-Type-Options':'nosniff'};
-                if (filename.endsWith('.html')) headers['Cache-Control']='no-cache';
+                if (filename.endsWith('.html')) {
+                    headers['Cache-Control']='no-cache';
+                    headers['Referrer-Policy']='no-referrer';
+                }
                 return res.writeHead(200,headers).end(req.method==='GET'?body:undefined);
             } catch(e) {
                 if (e.code!=='ENOENT' && e.code!=='EISDIR') throw e;

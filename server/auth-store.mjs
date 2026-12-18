@@ -6,7 +6,17 @@ import { fileURLToPath } from 'node:url';
 const defaultPath = fileURLToPath(new URL('../data/estudyng.sqlite', import.meta.url));
 
 function statements(prepare) {
-    const findUser = prepare('SELECT id, name, email, role, password_salt, password_hash FROM users WHERE email=?');
+    const findUser = prepare('SELECT id, name, email, role, avatar_icon, avatar, password_salt, password_hash FROM users WHERE email=?');
+    const accountId = prepare('SELECT id, role FROM users WHERE email=?');
+    const updateProfile = prepare('UPDATE users SET name=?, avatar_icon=?, avatar=? WHERE id=? RETURNING id, name, email, role, avatar_icon, avatar');
+    const passwordState = prepare('SELECT id FROM users WHERE id=? AND password_hash=?');
+    const updatePassword = prepare('UPDATE users SET password_salt=?, password_hash=? WHERE id=?');
+    const removeUserSessions = prepare('DELETE FROM sessions WHERE user_id=?');
+    const reserveReset = prepare('INSERT INTO password_resets (user_id,token_hash,expires_at,sent_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at WHERE password_resets.sent_at<=? RETURNING user_id');
+    const findReset = prepare('SELECT user_id FROM password_resets WHERE token_hash=? AND expires_at>?');
+    const consumeReset = prepare('DELETE FROM password_resets WHERE token_hash=? AND expires_at>? RETURNING user_id');
+    const removeReset = prepare('DELETE FROM password_resets WHERE token_hash=?');
+    const expireResets = prepare('DELETE FROM password_resets WHERE expires_at<=?');
     const addUser = prepare('INSERT INTO users (id, name, email, password_salt, password_hash, created_at, role, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id, name, email, role');
     const saveVerification = prepare('INSERT INTO email_verifications (email,token_hash,expires_at,sent_at) VALUES (?,?,?,?) ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at WHERE email_verifications.sent_at<=? RETURNING email');
     const findVerification = prepare('SELECT email FROM email_verifications WHERE token_hash=? AND expires_at>?');
@@ -16,7 +26,7 @@ function statements(prepare) {
     const addSession = prepare('INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at) VALUES (?, ?, ?, ?)');
     const removeSession = prepare('DELETE FROM sessions WHERE token_hash=?');
     const removeExpired = prepare('DELETE FROM sessions WHERE expires_at<=?');
-    const findSession = prepare('SELECT u.id, u.name, u.email, u.role, s.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?');
+    const findSession = prepare('SELECT u.id, u.name, u.email, u.role, u.avatar_icon, u.avatar, s.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?');
     const touchSession = prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>? AND last_seen_at<=?');
     const expireAttempts = prepare('DELETE FROM auth_attempts WHERE expires_at<=?');
     const hit = prepare('INSERT INTO auth_attempts VALUES (?, 1, ?) ON CONFLICT(bucket) DO UPDATE SET hits=auth_attempts.hits+1 WHERE auth_attempts.hits<? RETURNING hits');
@@ -36,8 +46,17 @@ function statements(prepare) {
         ' GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?'
     );
     return { findUser, addUser, addSession, removeSession, removeExpired, findSession, touchSession, expireAttempts, hit, resetAttempts, accountStats, accountPage,
-        saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications, studyItems, saveStudyItem };
+        saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications, studyItems, saveStudyItem,
+        accountId, updateProfile, passwordState, updatePassword, removeUserSessions, reserveReset, findReset, consumeReset, removeReset, expireResets };
 }
+
+const resetSchema = `
+    CREATE TABLE IF NOT EXISTS password_resets (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE, expires_at BIGINT NOT NULL, sent_at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS password_resets_expiration ON password_resets(expires_at);
+`;
 
 const studySchema = `
     CREATE TABLE IF NOT EXISTS study_items (
@@ -75,7 +94,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
         );
         if (version <= 2) db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER;' + verificationSchema + 'PRAGMA user_version=3');
         if (version <= 3) db.exec(studySchema + 'PRAGMA user_version=4');
-        else if (version !== 4) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 4) db.exec('ALTER TABLE users ADD COLUMN avatar_icon TEXT; ALTER TABLE users ADD COLUMN avatar TEXT;' + resetSchema + 'PRAGMA user_version=5');
+        else if (version !== 5) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -110,8 +130,21 @@ export function sqliteAuthStore(databasePath = defaultPath) {
                 return user;
             });
         },
-        replaceSession(userId, session) {
-            return transaction(() => saveSession(userId, session));
+        replaceSession(userId, session, passwordHash) {
+            return transaction(() => {
+                if (!store.passwordState.get(userId,passwordHash)) return false;
+                saveSession(userId, session);
+                return true;
+            });
+        },
+        resetPassword(digest, salt, hash) {
+            return transaction(() => {
+                const reset = store.consumeReset.get(digest,Date.now());
+                if (!reset) return false;
+                store.updatePassword.run(salt,hash,reset.user_id);
+                store.removeUserSessions.run(reset.user_id);
+                return true;
+            });
         },
         close: () => db.close()
     };
@@ -134,8 +167,11 @@ const postgresSchema = `
     );
     CREATE INDEX IF NOT EXISTS auth_attempts_expiration ON auth_attempts(expires_at);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_icon TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT;
     ${verificationSchema}
     ${studySchema}
+    ${resetSchema}
 `;
 
 function postgresStatements(client) {
@@ -196,7 +232,20 @@ export async function postgresAuthStore(connectionString) {
             if (user && session) await saveSession(store,user.id,session);
             return user;
         }),
-        replaceSession: (userId, session) => transaction(client => saveSession(postgresStatements(client),userId,session)),
+        replaceSession: (userId, session, passwordHash) => transaction(async client => {
+            const locked = await client.query('SELECT id FROM users WHERE id=$1 AND password_hash=$2 FOR UPDATE',[userId,passwordHash]);
+            if (!locked.rowCount) return false;
+            await saveSession(postgresStatements(client),userId,session);
+            return true;
+        }),
+        resetPassword: (digest,salt,hash) => transaction(async client => {
+            const store=postgresStatements(client);
+            const reset=await store.consumeReset.get(digest,Date.now());
+            if (!reset) return false;
+            await store.updatePassword.run(salt,hash,reset.user_id);
+            await store.removeUserSessions.run(reset.user_id);
+            return true;
+        }),
         close: () => pool.end()
     };
 }

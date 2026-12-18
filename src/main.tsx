@@ -385,7 +385,7 @@ function Performance({progress,exercises}:{progress:Progress;exercises:Exercise[
   </>;
 }
 
-function App({ account, logout }: {account?: Account; logout?: () => Promise<void>}) {
+function App({ account, logout, onProfile }: {account?: Account; logout?: () => Promise<void>;onProfile?:(account:Account)=>void}) {
   const [path,setPath]=useState(route);
   const [theme,setTheme]=useStored<'dark'|'light'>('theme','light');
   const [progress,setProgress]=useStored('progress.v1',initial);
@@ -527,7 +527,7 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
         <div className="top-actions">
           {localEdition&&<span className="live-label">Modo local</span>}
           <button className="icon-btn theme-toggle" aria-label={theme==='dark'?'Ativar tema claro':'Ativar tema escuro'} title={theme==='dark'?'Tema claro':'Tema escuro'} onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>
-          {account&&logout&&<AccountMenu account={account} logout={logout}/>}
+          {account&&logout&&onProfile&&<AccountMenu account={account} logout={logout} onProfile={onProfile}/>}
         </div>
       </div>
       {activePage!=='experiencias'&&<div className="site-reading-progress" aria-hidden="true"/>}
@@ -559,4 +559,4 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><SessionGate>{(account,logout)=><App account={account} logout={logout}/>}</SessionGate></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><SessionGate>{(account,logout,onProfile)=><App account={account} logout={logout} onProfile={onProfile}/>}</SessionGate></StrictMode>);
