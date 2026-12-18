@@ -133,6 +133,12 @@ function buildAuth(store, mailer) {
             return { totals, accounts, page, pages };
         },
         revoke,
+        async studyItems(userId, kind) {
+            return (await store.studyItems.all(userId,kind)).map(row=>JSON.parse(row.payload));
+        },
+        async saveStudyItem(userId, kind, item, previous) {
+            return Boolean(await store.saveStudyItem.get(userId,kind,item.id,JSON.stringify(item),Date.now(),previous));
+        },
         async requestEmail(req, body) {
             if (!mailer?.available) return {status:503,error:'O envio de e-mail está indisponível. Tente novamente mais tarde.'};
             const email = normalizeEmail(body.email);

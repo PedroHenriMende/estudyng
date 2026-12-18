@@ -21,7 +21,7 @@ const route = () => location.hash.slice(1).replace(/^\//,'') || 'dashboard';
 const href = (name:string) => '#/'+name;
 const icons:Record<string,LucideIcon>={terminal:Terminal,workflow:Workflow,boxes:Boxes,network:Network};
 const categories = [
-  {id:'estudo',label:'Estudo',items:[['trilhas','Trilhas de estudo',BookOpen],['exercicios','Exercícios práticos',Code2],['uml','Laboratório UML',Network],['ide','IDE Java',Terminal],['papel','Programação no papel',NotebookPen],['experiencias','Experiências',Boxes],['pro','Estudyng Pro',Sparkles]]},
+  {id:'estudo',label:'Estudo',items:[['dashboard/projetos','Meus projetos e trilhas',BookOpen],['trilhas','Trilha de Java',Code2],['exercicios','Exercícios práticos',Code2],['uml','Laboratório UML',Network],['ide','IDE Java',Terminal],['papel','Programação no papel',NotebookPen],['experiencias','Experiências',Boxes],['pro','Estudyng Pro',Sparkles]]},
   {id:'preparacao',label:'Preparação',items:[['java','Preparação Java',LayoutDashboard],['simulados','Simulados',ClipboardList],['consulta','Folha de consulta',FileText],['tutor','Professor virtual',GraduationCap],['erros','Meus erros',TriangleAlert],['plano','Plano de estudos',CalendarDays]]}
 ] as const;
 const routeNames:Record<string,string>=Object.fromEntries([['dashboard','Início'],['desempenho','Meu desempenho'],...categories.flatMap(c=>c.items.map(i=>[i[0],i[1]]))]);
@@ -476,7 +476,7 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
     setProgress(p=>({...p,attempts:[attempt,...p.attempts]}));
   }
   const item=(url:string,label:string,Icon:LucideIcon)=>{
-    const selected=activePage===url;
+    const selected=url.includes('/') ? !examLocked && path===url : activePage===url && !(url==='dashboard' && id==='projetos');
     const disabled=examLocked&&url!=='simulados';
     return <a key={url} className={'nav-item'+(selected?' selected':'')} href={href(url)} aria-current={selected?'page':undefined} aria-disabled={disabled||undefined} onClick={e=>{
       if(disabled)e.preventDefault();
@@ -502,7 +502,7 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
           {item('dashboard','Início',Sparkles)}
           {categories.map(group=>{
             const expanded=openGroup===group.id;
-            const selected=group.items.some(([url])=>url===activePage);
+            const selected=group.items.some(([url])=>url===activePage||(!examLocked && url===path));
             return <div className="nav-group" key={group.id} onBlur={e=>{
               if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setOpenGroup(current=>current===group.id?null:current);
             }} onKeyDown={e=>{

@@ -12,5 +12,8 @@ export type StudyMessage = {
   answers?: Record<number, number>;
   presentation?: 'worksheet';
   research?: StudyResearch;
+  researchQuery?: string;
 };
+export type StudySession = { id: string; title: string; mode: StudyMode; stage?: StudyStage; reference?: string; projectId?: string; messages: StudyMessage[] };
+export type StudyProject = { id: string; title: string; goal: string; steps: { id:string; title:string; done:boolean }[] };
 export type StudyReply = { text: string; questions: StudyQuestion[]; source: 'ai' | 'groq' | 'cloudflare' | 'local-ai' | 'library'; research?: StudyResearch };

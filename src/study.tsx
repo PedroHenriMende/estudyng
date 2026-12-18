@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Gamepad2, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles, Square } from 'lucide-react';
-import { api, completed, daysToExam, useStored } from './state';
+import { api, completed, daysToExam, localEdition, useStored } from './state';
 import type { Progress } from './state';
-import type { StudyMessage, StudyMode, StudyQuestion, StudyReply, StudyStage } from './study-types';
+import type { StudyMessage, StudyMode, StudyProject, StudyQuestion, StudyReply, StudySession, StudyStage } from './study-types';
+import { useStudyWorkspace } from './study-workspace';
+import { StudyProjects } from './study-projects';
 import type { StudyPdf } from './study-pdf';
 import { StudyGames } from './study-games';
 import { StudyCrowd, StudyHeroTexture, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
@@ -41,8 +43,8 @@ const subjects = [
   ['Inglês','Me ensine a usar o simple past com frases curtas.']
 ];
 
-type Session = { id: string; title: string; mode: StudyMode; stage?: StudyStage; reference?: string; messages: StudyMessage[] };
 type Level = 'iniciante' | 'intermediário' | 'avançado';
+const conversationLimit = 160;
 
 function score(messages: StudyMessage[]) {
   let correct = 0;
@@ -95,7 +97,9 @@ function Worksheet({text,questions}: {text:string;questions:StudyQuestion[]}) {
 }
 
 export function StudyStudio({ progress, section }: {progress: Progress; section?:string}) {
-  const [sessions, setSessions] = useStored<Session[]>('estudyng.sessions.v1', []);
+  const history = useStudyWorkspace<StudySession>('sessions','estudyng.sessions.v1');
+  const workspace = useStudyWorkspace<StudyProject>('projects','estudyng.projects.v1');
+  const [selectedProject, setProjectId] = useStored<string|null>('estudyng.project.active',null);
   const [level, setLevel] = useStored<Level>('estudyng.level.v1', 'iniciante');
   const [stage, setStage] = useState<StudyStage>('general');
   const [quantity, setQuantity] = useState(5);
@@ -119,8 +123,12 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
   const hero = useHeroPointer();
   const input = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef<HTMLDivElement>(null);
+  const project = workspace.items.find(item=>item.id === selectedProject);
+  const projectId = project?.id;
+  const sessions = history.items.filter(item=>item.projectId===projectId);
   const session = sessions.find(item => item.id === active);
   const messages = session?.messages ?? [];
+  const conversationFull = messages.length >= conversationLimit;
   const tutorQuestions = [...messages].reverse().find(message => message.role==='assistant' && message.presentation!=='worksheet' && message.questions?.length)?.questions ?? [];
   const performance = score(messages);
   const days = daysToExam();
@@ -130,7 +138,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
   const readingPdf = Boolean(pdfProgress);
 
   useEffect(()=>{
-    if (section==='minijogos'||section==='materias') {
+    if (section==='minijogos'||section==='materias'||section==='projetos') {
       const target=document.getElementById(section);
       target?.focus({preventScroll:true});
       target?.scrollIntoView({block:'start'});
@@ -177,7 +185,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
     input.current?.scrollIntoView({ block: 'center', behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth' });
   }
 
-  function startSession(session?: Session) {
+  function startSession(session?: StudySession) {
     setActive(session?.id);
     setMode(session?.mode ?? 'chat');
     setStage(session?.stage ?? 'general');
@@ -190,6 +198,11 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
     setError('');
     if (session) conversation.current?.scrollIntoView({ block: 'start' });
     else focusComposer();
+  }
+
+  function selectProject(id?: string) {
+    setProjectId(id ?? null);
+    startSession();
   }
 
   function choosePrompt(next: StudyMode, index:number) {
@@ -226,21 +239,22 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = prompt.trim() || (pdf ? 'Use o PDF anexado como base para a atividade.' : '');
-    if (!text || busy.current || readingPdf) return;
+    if (!text || busy.current || readingPdf || !history.ready || conversationFull) return;
     busy.current = true;
     const controller=new AbortController();
     request.current=controller;
     setPending(true);
     setError('');
-    const nextMessages: StudyMessage[] = [...messages, { role: 'user', text }];
+    const researchQuery = showResearch ? searchTopic.trim() : '';
+    const nextMessages: StudyMessage[] = [...messages, { role: 'user', text, ...(researchQuery && {researchQuery}) }];
     const id = session?.id ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(36)).join('-');
-    const next = { id, title: session?.title ?? text.slice(0, 80), mode, stage, reference };
+    const next = { id, title: session?.title ?? text.slice(0, 80), mode, stage, reference, projectId };
     try {
       const document = pdf ? (await import('./study-pdf')).pdfContext(pdf, text, session?.title) : undefined;
       const reply = await api<StudyReply>('study', {
         mode,
         messages: nextMessages.slice(-9).map(message => ({ role: message.role, content: message.text.slice(0, 6000) })),
-        context: { level, stage, quantity, reference, document, research:showResearch ? searchTopic.trim() : undefined, ...performance }
+        context: { level, stage, quantity, reference:[project && `Projeto: ${project.title}\nObjetivo: ${project.goal}`,reference].filter(Boolean).join('\n\n').slice(0,6000), document, research:researchQuery || undefined, ...performance }
       },controller.signal);
       controller.signal.throwIfAborted();
       setSource(reply.source);
@@ -250,10 +264,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
         presentation: mode==='worksheet'?'worksheet':undefined,
         research:reply.research
       };
-      setSessions(previous => [
-        { ...next, messages: [...nextMessages, assistant].slice(-40) },
-        ...previous.filter(item => item.id !== next.id)
-      ].slice(0, 18));
+      history.save({ ...next, messages: [...nextMessages, assistant] });
       setActive(next.id);
       setPrompt('');
       setSearchTopic('');
@@ -268,11 +279,12 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
   }
 
   function answer(messageIndex: number, questionIndex: number, optionIndex: number) {
-    setSessions(previous => previous.map(item => item.id !== active ? item : {
-      ...item,
-      messages: item.messages.map((message, index) => index !== messageIndex || message.answers?.[questionIndex] !== undefined
+    if (!session) return;
+    history.save({
+      ...session,
+      messages: session.messages.map((message, index) => index !== messageIndex || message.answers?.[questionIndex] !== undefined
         ? message : { ...message, answers: { ...message.answers, [questionIndex]: optionIndex } })
-    }));
+    });
   }
 
   return <div className="studio" ref={studio}>
@@ -280,11 +292,11 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
       <StudyWaves/>
       <StudyHeroTexture/>
       <div className="studio-hero-copy">
-        <h1 id="studio-title"><span>Aprenda no</span><span>seu ritmo<b>.</b></span></h1>
-        <p>Tire dúvidas de qualquer matéria, pratique para provas e prepare atividades para sua turma.</p>
+        <h1 id="studio-title"><span>O que vamos</span><span>estudar hoje<b>?</b></span></h1>
+        <p>Converse com a IA, estude a partir de seus PDFs ou monte uma trilha para a sua próxima prova.</p>
         <div className="studio-hero-actions">
           <button className="studio-start" type="button" onClick={focusComposer}>Começar a estudar <ArrowDown size={17}/></button>
-          <a className="studio-explore" href="#/experiencias">Explorar experiências <ArrowRight size={16}/></a>
+          <button className="studio-explore" type="button" onClick={()=>jumpToSection('projetos')}>Meus projetos <ArrowRight size={16}/></button>
         </div>
       </div>
       <div className="studio-hero-art" aria-hidden="true"/>
@@ -293,6 +305,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
 
     <nav className="study-jumps" aria-label="Atalhos de estudo" data-study-reveal>
       <button type="button" onClick={focusComposer}><MessageCircle size={16}/> Tutor</button>
+      <button type="button" onClick={() => jumpToSection('projetos')}><Layers3 size={16}/> Projetos e trilhas</button>
       <button type="button" onClick={() => jumpToSection('materias')}><BookOpen size={16}/> Matérias</button>
       <button type="button" onClick={() => jumpToSection('minijogos')}><Gamepad2 size={16}/> Minijogos</button>
     </nav>
@@ -300,7 +313,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
     <div className="studio-workspace">
       <section className="study-main" aria-labelledby="study-title" data-study-reveal>
         <div className="studio-section-heading">
-          <div><span className="studio-icon tutor-icon"><Sparkles size={20}/></span><h2 id="study-title">Seu tutor de estudos</h2></div>
+          <div><span className="studio-icon tutor-icon"><Sparkles size={20}/></span><div><h2 id="study-title">Seu tutor de estudos</h2>{project && <p className="study-active-project">{project.title}</p>}</div></div>
           {source && <span className="studio-status"><i/>{cloudProvider ? 'IA na nuvem · ' + cloudProvider : source==='local-ai'?'IA local · Ollama':source==='ai'?'IA conectada':'Biblioteca local'}</span>}
         </div>
 
@@ -308,11 +321,12 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
           {messages.map((message, messageIndex) => <article className={'study-message ' + message.role} key={messageIndex}>
             <span className="study-speaker">{message.role === 'user' ? 'Você' : 'Estudyng'}</span>
             <p>{message.text}</p>
+            {message.researchQuery && <span className="study-research-query"><Globe2 size={14}/> {message.researchQuery}</span>}
             {message.research && <div className="study-sources">
               {message.research.results.length > 0 ? <>
                 <strong>Fontes encontradas</strong>
                 <ol>{message.research.results.map((result,index) => <li key={result.url+index}>
-                  <a href={result.url} target="_blank" rel="noopener noreferrer">{result.title} <ExternalLink size={13} aria-hidden="true"/></a>
+                  {/^https?:\/\//i.test(result.url) && <a href={result.url} target="_blank" rel="noopener noreferrer">{result.title} <ExternalLink size={13} aria-hidden="true"/></a>}
                   <span>{result.provider}{result.excerpt && ' · ' + result.excerpt}</span>
                 </li>)}</ol>
               </> : <p>{message.research.incomplete ? 'A busca externa ficou indisponível.' : 'Nenhuma fonte encontrada para esse tema.'}</p>}
@@ -405,11 +419,12 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
               </select></label>}
             </div>
             {pending ? <button className="study-send study-stop" type="button" aria-label="Parar resposta" onClick={()=>request.current?.abort()}><Square size={17} fill="currentColor"/></button>
-              : <button className="study-send" type="submit" disabled={readingPdf || (!prompt.trim() && !pdf)} aria-label="Enviar objetivo"><ArrowUp size={20}/></button>}
+              : <button className="study-send" type="submit" disabled={!history.ready || conversationFull || readingPdf || (!prompt.trim() && !pdf)} aria-label="Enviar objetivo"><ArrowUp size={20}/></button>}
           </div>
         </form>
         {pending && <p className="study-note study-loading-line" role="status"><StudyLoader variant={mode==='chat'?'dots':'pixels'}/>{showResearch && searchTopic.trim() ? 'Pesquisando fontes e preparando a resposta…' : mode==='chat' ? 'O tutor está respondendo…' : 'Preparando sua atividade…'}</p>}
         {error && <p className="study-note study-error" role="alert">{error}</p>}
+        {conversationFull && <p className="study-note">Esta conversa chegou ao limite. <button className="btn tiny" type="button" onClick={()=>startSession()}>Iniciar nova conversa</button></p>}
         {source==='local-ai'&&localAvailable===false&&<p className="study-note">Abra o Ollama com o modelo configurado para começar.</p>}
         {source === 'library' && <p className="study-note">A biblioteca local tem atividades prontas de matemática, português, história, ciências e Java. A IA conectada gera conteúdo para outros temas.</p>}
         {performance.total > 0 && <p className="study-note"><CircleCheck size={15}/> {performance.correct} de {performance.total} questões corretas nesta sessão</p>}
@@ -421,6 +436,14 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
       </section>
 
       <aside className="studio-aside">
+        <StudyProjects projects={workspace.items} selected={projectId} onSelect={selectProject} onSave={workspace.save}
+          disabled={!workspace.ready || pending || readingPdf} onStudy={topic=>{
+            startSession(); setMode('explain'); setPrompt('Me ajude a estudar esta etapa da minha trilha: ' + topic);
+          }} onPlan={item=>{
+            startSession(); setMode('plan'); setPrompt('Sugira uma trilha de estudo em etapas para o projeto '+item.title+(item.goal?' com este objetivo: '+item.goal:'.'));
+          }}/>
+        {workspace.error && <p className="study-note study-error" role="alert">{workspace.error} <button className="btn tiny" type="button" onClick={workspace.retry}>Tentar novamente</button></p>}
+        {workspace.syncing && <p className="study-note study-loading-line" role="status"><StudyLoader variant="dots"/> Salvando projeto…</p>}
         <section className="studio-sessions studio-subjects" id="materias" tabIndex={-1} aria-labelledby="subjects-title" data-study-reveal>
           <h2 id="subjects-title"><BookOpen size={17}/> Explorar matérias</h2>
           <div className="studio-subject-list">
@@ -439,12 +462,15 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
           <a href="#/java">Preparação para a prova <ArrowRight size={16}/></a>
         </section>
         <section className="studio-sessions" data-study-reveal>
-          <div><h2><Layers3 size={17}/> Sessões</h2><button type="button" title="Nova sessão" aria-label="Nova sessão" disabled={pending || readingPdf} onClick={() => startSession()}><Plus size={19}/></button></div>
+          <div><h2><Layers3 size={17}/> Conversas</h2><button type="button" title="Nova conversa" aria-label="Nova conversa" disabled={pending || readingPdf} onClick={() => startSession()}><Plus size={19}/></button></div>
+          {!history.ready && !history.error && <p className="study-loading-line" role="status"><StudyLoader variant="dots"/> Carregando suas conversas…</p>}
+          {history.syncing && <p className="study-loading-line" role="status"><StudyLoader variant="dots"/> Salvando conversa…</p>}
+          {history.error && <p className="study-note study-error" role="alert">{history.error} <button className="btn tiny" type="button" onClick={history.retry}>Tentar novamente</button></p>}
           {sessions.length ? <ul>{sessions.map(item => <li key={item.id}>
             <button type="button" disabled={pending || readingPdf} aria-current={active === item.id ? 'true' : undefined} onClick={() => startSession(item)}>
               {item.title}<ChevronRight size={15}/>
             </button>
-          </li>)}</ul> : <p>Suas sessões ficam salvas neste navegador.</p>}
+          </li>)}</ul> : history.ready && <p>{localEdition?'As conversas ficam neste navegador.':'As conversas ficam salvas na sua conta.'}</p>}
         </section>
       </aside>
     </div>

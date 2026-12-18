@@ -26,6 +26,19 @@ async function readBody(req, maxBytes = 450000) {
 
 const privatePage = /^\/(?:dashboard|java|trilhas|exercicios|uml|ide|papel|simulados|consulta|tutor|erros|plano|desempenho|experiencias|pro)(?:\/[A-Za-z0-9_-]+)*\/?$/;
 
+function validateStudyItem(kind, item) {
+    if (!item || typeof item.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(item.id) ||
+        typeof item.title !== 'string' || !item.title.trim() || item.title.length > 100) return false;
+    if (kind === 'projects') return typeof item.goal === 'string' && item.goal.length <= 300 &&
+        Array.isArray(item.steps) && item.steps.length <= 30 &&
+        item.steps.every(step=>step && typeof step.id === 'string' && typeof step.done === 'boolean' &&
+            typeof step.title === 'string' && step.title.length <= 140);
+    return Array.isArray(item.messages) && item.messages.length <= 160 && item.messages.every(message=>
+        message && ['user','assistant'].includes(message.role) && typeof message.text === 'string' &&
+        (!message.research || (Array.isArray(message.research.results) && message.research.results.every(result=>
+            result && typeof result.url === 'string' && /^https?:\/\//i.test(result.url)))));
+}
+
 export function createApp({ databasePath, auth = createAuth(databasePath), secureCookies = process.env.ESTUDYNG_HTTPS === '1' } = {}) {
     const app = createServer(async(req,res)=>{
         try {
@@ -38,8 +51,10 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     user:await auth.user(req), ...(auth.emailVerification && {emailVerification:true})
                 });
                 const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail)$/)?.[1];
+                const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects)$/)?.[1];
+                let user;
                 if (!authAction) {
-                    const user = await auth.user(req);
+                    user = await auth.user(req);
                     if (!user) return json(res,401,{error:'Entre para continuar.'});
                     if (path==='/api/manager/dashboard' && req.method==='GET') {
                         if (user.role!=='manager') return json(res,403,{error:'Acesso exclusivo da gerência.'});
@@ -49,6 +64,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 }
                 if (path==='/api/exercises' && req.method==='GET') return json(res,200,publicCatalog);
                 if (path==='/api/study/status' && req.method==='GET') return json(res,200,await studyStatus());
+                if (studyKind && req.method==='GET') return json(res,200,await auth.studyItems(user.id,studyKind));
                 if (req.method!=='POST') return json(res,404,{error:'Rota indisponível.'});
                 const origin = req.headers.origin;
                 const ownOrigin = (secure?'https://':'http://') + req.headers.host;
@@ -56,7 +72,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     !/^application\/json\b/.test(req.headers['content-type']??'')) {
                     return json(res,403,{error:'Envie JSON a partir do Estudyng.'});
                 }
-                const body=await readBody(req,authAction?8192:undefined);
+                const body=await readBody(req,authAction?8192:studyKind?2500000:undefined);
                 if (!body || typeof body!=='object' || Array.isArray(body)) throw new TypeError('Envio inválido.');
                 if (authAction==='logout') {
                     await auth.revoke(req);
@@ -84,6 +100,14 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                             : 'A IA de estudos está indisponível. Tente novamente em instantes.';
                         return json(res,503,{error:errorMessage});
                     }
+                }
+                if (studyKind) {
+                    const { item, previous } = body;
+                    if (!validateStudyItem(studyKind,item) || (previous !== null && typeof previous !== 'string'))
+                        return json(res,400,{error:'Dados de estudo inválidos.'});
+                    return await auth.saveStudyItem(user.id,studyKind,item,previous)
+                        ? json(res,200,{ok:true})
+                        : json(res,409,{error:'Este item foi alterado em outro dispositivo. Atualize a página para ver a versão salva.'});
                 }
                 const exercise=byId.get(body.id);
                 if (path==='/api/solution' && exercise) return json(res,200,exercise.solution);

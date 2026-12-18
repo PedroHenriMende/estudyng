@@ -21,6 +21,10 @@ function statements(prepare) {
     const expireAttempts = prepare('DELETE FROM auth_attempts WHERE expires_at<=?');
     const hit = prepare('INSERT INTO auth_attempts VALUES (?, 1, ?) ON CONFLICT(bucket) DO UPDATE SET hits=auth_attempts.hits+1 WHERE auth_attempts.hits<? RETURNING hits');
     const resetAttempts = prepare('DELETE FROM auth_attempts WHERE bucket=?');
+    const studyItems = prepare('SELECT payload FROM study_items WHERE user_id=? AND kind=? ORDER BY updated_at DESC, item_id');
+    const saveStudyItem = prepare(`INSERT INTO study_items (user_id,kind,item_id,payload,updated_at) VALUES (?,?,?,?,?)
+        ON CONFLICT(user_id,kind,item_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
+        WHERE study_items.payload=? OR study_items.payload=excluded.payload RETURNING item_id`);
     const accountStats = prepare(
         `SELECT count(*) AS "totalAccounts", count(*) FILTER (WHERE role='student') AS students,` +
         ' (SELECT count(DISTINCT user_id) FROM sessions WHERE expires_at>? AND last_seen_at>=?) AS "onlineAccounts",' +
@@ -32,8 +36,17 @@ function statements(prepare) {
         ' GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT ? OFFSET ?'
     );
     return { findUser, addUser, addSession, removeSession, removeExpired, findSession, touchSession, expireAttempts, hit, resetAttempts, accountStats, accountPage,
-        saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications };
+        saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications, studyItems, saveStudyItem };
 }
+
+const studySchema = `
+    CREATE TABLE IF NOT EXISTS study_items (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, item_id TEXT NOT NULL, payload TEXT NOT NULL, updated_at BIGINT NOT NULL,
+        PRIMARY KEY (user_id,kind,item_id)
+    );
+    CREATE INDEX IF NOT EXISTS study_items_updated ON study_items(user_id,kind,updated_at);
+`;
 
 const verificationSchema = `
     CREATE TABLE IF NOT EXISTS email_verifications (
@@ -61,7 +74,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
             'CREATE INDEX sessions_user ON sessions(user_id); PRAGMA user_version=2'
         );
         if (version <= 2) db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER;' + verificationSchema + 'PRAGMA user_version=3');
-        else if (version !== 3) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 3) db.exec(studySchema + 'PRAGMA user_version=4');
+        else if (version !== 4) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -121,6 +135,7 @@ const postgresSchema = `
     CREATE INDEX IF NOT EXISTS auth_attempts_expiration ON auth_attempts(expires_at);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at BIGINT;
     ${verificationSchema}
+    ${studySchema}
 `;
 
 function postgresStatements(client) {

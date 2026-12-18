@@ -22,6 +22,34 @@ function send(base, route, body, headers = {}) {
     });
 }
 
+test('conversas e projetos pertencem à conta e preservam gravações concorrentes', async () => {
+    const app = createApp({databasePath:':memory:',secureCookies:false});
+    const base = await listen(app);
+    try {
+        const owner = await send(base,'register',registration);
+        const other = await send(base,'register',{...registration,email:'outro-aluno@example.com'});
+        const headers = response => ({cookie:response.headers.get('set-cookie').split(';')[0],'content-type':'application/json'});
+        const path = base+'/api/study/workspace/';
+        const request = (kind, response, body) => fetch(path+kind,{
+            headers:headers(response),...(body && {method:'POST',body:JSON.stringify(body)})
+        });
+        const session = {id:'conversation-1',title:'Fotossíntese',projectId:'project-1',messages:[{role:'user',text:'Como funciona?',researchQuery:'fotossíntese'}]};
+        const project = {id:'project-1',title:'Ciências',goal:'Prova',steps:[{id:'first',title:'Fotossíntese',done:false}]};
+        assert.equal((await fetch(path+'sessions')).status,401);
+        assert.equal((await request('sessions',owner,{item:session,previous:null})).status,200);
+        assert.equal((await request('projects',owner,{item:project,previous:null})).status,200);
+        assert.deepEqual(await (await request('sessions',owner)).json(),[session]);
+        assert.deepEqual(await (await request('projects',other)).json(),[]);
+        assert.deepEqual(await (await request('sessions',other)).json(),[]);
+        const updated = {...project,steps:[{...project.steps[0],done:true}]};
+        assert.equal((await request('projects',owner,{item:updated,previous:JSON.stringify(project)})).status,200);
+        assert.equal((await request('projects',owner,{item:{...project,title:'Atrasado'},previous:JSON.stringify(project)})).status,409);
+        assert.deepEqual(await (await request('projects',owner)).json(),[updated]);
+    } finally {
+        await close(app);
+    }
+});
+
 test('cadastro, sessão persistente, rotas protegidas, expiração e logout', async () => {
     const directory = mkdtempSync(join(tmpdir(),'estudyng-auth-test-'));
     const databasePath = join(directory,'accounts.sqlite');

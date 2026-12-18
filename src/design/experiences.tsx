@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Atom, BookOpen, Code2, FileText, Gamepad2, GlassWater, Globe2, Grid2X2, Layers, LibraryBig, ListChecks, Monitor, Pencil, ScanText, Sparkles, Timer, TrendingUp, Waves } from 'lucide-react';
 import { useStored } from '../state';
 import type { Progress } from '../state';
-import { StudyLoader } from './study-motion';
+import { StudyLoader, StudyWaves } from './study-motion';
 import './experiences.css';
 
 const MoltenInk=lazy(()=>import('./molten-ink-template'));
@@ -106,6 +106,7 @@ export function ExperienceScene({id}:{id:string}) {
 export function ProPage() {
   const [interest,setInterest]=useStored('pro-interest',false);
   return <section className="pro-stage" aria-labelledby="pro-title">
+    <StudyWaves/>
     <header><GlassWater size={30}/><h1 id="pro-title">Estudyng Pro</h1><p>Registre seu interesse em uma edição com mais recursos de estudo.</p></header>
     <div className="pro-choices">
       <article><BookOpen size={24}/><h2>Estudyng</h2><p>Tutor, PDF com OCR, listas, minijogos e IDE Java.</p><a className="btn" href="#/dashboard">Continuar estudando <ArrowRight size={16}/></a></article>

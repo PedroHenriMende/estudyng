@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Brain, Gamepad2, Layers3, RotateCcw, Trophy } from 'lucide-react';
 import { generalLibrary } from '../server/general-library.mjs';
 import type { StudyQuestion } from './study-types';
+import { designImage } from './design/design-assets';
 
 const pairs = [
   ['Matemática', 'Área de um retângulo', 'Base × altura'],
@@ -118,8 +119,8 @@ export function StudyGames({ tutorQuestions }: { tutorQuestions: StudyQuestion[]
   const [game, setGame] = useState<'quiz'|'memory'>('quiz');
   return <section id="minijogos" className="study-games" tabIndex={-1} aria-labelledby="games-title" data-study-reveal>
     <div className="study-games-heading">
-      <span className="studio-icon tutor-icon"><Gamepad2 size={21}/></span>
-      <h2 id="games-title">Minijogos</h2>
+      <span className="studio-icon tutor-icon"><Gamepad2 size={21}/></span><h2 id="games-title">Minijogos</h2>
+      <img src={designImage(game==='quiz'?'console.webp':'glove.webp')} key={game} width="180" height="112" loading="lazy" alt=""/>
     </div>
     <div className="study-modes" role="group" aria-label="Escolher minijogo">
       <button id="quiz-game-tab" type="button" aria-controls="quiz-game" aria-pressed={game==='quiz'} onClick={()=>setGame('quiz')}><Trophy size={16}/> Desafio</button>
