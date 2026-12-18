@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto';
 const defaultPath = fileURLToPath(new URL('../data/estudyng.sqlite', import.meta.url));
 
 function statements(prepare) {
-    const findUser = prepare('SELECT id, name, email, role, avatar_icon, avatar, teacher_enabled, password_salt, password_hash FROM users WHERE email=?');
-    const accountId = prepare('SELECT id, role FROM users WHERE email=?');
+    const findUser = prepare('SELECT id, name, email, role, avatar_icon, avatar, teacher_enabled, email_verified_at, password_salt, password_hash FROM users WHERE email=?');
+    const accountId = prepare('SELECT id, role, email_verified_at FROM users WHERE email=?');
     const updateProfile = prepare('UPDATE users SET name=?, avatar_icon=?, avatar=? WHERE id=? RETURNING id, name, email, role, avatar_icon, avatar, teacher_enabled');
     const enableTeaching = prepare("UPDATE users SET teacher_enabled=1 WHERE id=? AND role='student' RETURNING id,name,email,role,avatar_icon,avatar,teacher_enabled");
     const reserveLoginLink=prepare(`INSERT INTO login_links (user_id,token_hash,expires_at,sent_at) VALUES (?,?,?,?)
@@ -18,9 +18,9 @@ function statements(prepare) {
     const removeLoginLink=prepare('DELETE FROM login_links WHERE token_hash=?');
     const expireLoginLinks=prepare('DELETE FROM login_links WHERE expires_at<=?');
     const removeUserLoginLinks=prepare('DELETE FROM login_links WHERE user_id=?');
-    const loginLinkUser=prepare("SELECT id,name,email,role,avatar_icon,avatar,teacher_enabled FROM users WHERE id=? AND role='student'");
+    const loginLinkUser=prepare("SELECT id,name,email,role,avatar_icon,avatar,teacher_enabled FROM users WHERE id=? AND role='student' AND email_verified_at IS NOT NULL");
     const passwordState = prepare('SELECT id FROM users WHERE id=? AND password_hash=?');
-    const updatePassword = prepare('UPDATE users SET password_salt=?, password_hash=? WHERE id=?');
+    const updatePassword = prepare('UPDATE users SET password_salt=?, password_hash=?, email_verified_at=COALESCE(email_verified_at,?) WHERE id=?');
     const removeUserSessions = prepare('DELETE FROM sessions WHERE user_id=?');
     const findStudent = prepare("SELECT id, name FROM users WHERE id=? AND role='student'");
     const editStudent = prepare("UPDATE users SET name=? WHERE id=? AND role='student' RETURNING id");
@@ -47,15 +47,23 @@ function statements(prepare) {
     const consumeVerification = prepare('DELETE FROM email_verifications WHERE token_hash=? AND expires_at>? RETURNING email');
     const removeVerification = prepare('DELETE FROM email_verifications WHERE token_hash=?');
     const expireVerifications = prepare('DELETE FROM email_verifications WHERE expires_at<=?');
-    const addSession = prepare('INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at) VALUES (?, ?, ?, ?)');
+    const expireEmptyAccounts = prepare("DELETE FROM users WHERE role='student' AND email_verified_at IS NULL AND created_at<=? AND NOT EXISTS (SELECT 1 FROM study_items WHERE user_id=users.id)");
+    const googleAccount = prepare(`INSERT INTO users (id,name,email,password_salt,password_hash,created_at,role,email_verified_at,google_subject)
+        VALUES (?,?,?,?,?,?,'student',?,?) ON CONFLICT(email) DO UPDATE SET google_subject=excluded.google_subject
+        WHERE users.role='student' AND users.email_verified_at IS NOT NULL AND (users.google_subject IS NULL OR users.google_subject=excluded.google_subject)
+        RETURNING id,name,email,role,avatar_icon,avatar,teacher_enabled`);
+    const addSession = prepare('INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at, teacher_mode) VALUES (?, ?, ?, ?, ?)');
     const removeSession = prepare('DELETE FROM sessions WHERE token_hash=?');
     const removeExpired = prepare('DELETE FROM sessions WHERE expires_at<=?');
-    const findSession = prepare('SELECT u.id, u.name, u.email, u.role, u.avatar_icon, u.avatar, u.teacher_enabled, s.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?');
+    const findSession = prepare('SELECT u.id, u.name, u.email, u.role, u.avatar_icon, u.avatar, u.teacher_enabled, u.email_verified_at, s.teacher_mode, s.last_seen_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?');
+    const addSharedGame = prepare("INSERT INTO shared_games (code,user_id,item_id) SELECT ?,user_id,item_id FROM study_items WHERE user_id=? AND kind='materials' AND item_id=? AND payload=? ON CONFLICT(user_id,item_id) DO UPDATE SET item_id=excluded.item_id RETURNING code");
+    const sharedGame = prepare("SELECT item.payload FROM shared_games game JOIN study_items item ON item.user_id=game.user_id AND item.item_id=game.item_id AND item.kind='materials' WHERE game.code=?");
     const touchSession = prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>? AND last_seen_at<=?');
     const expireAttempts = prepare('DELETE FROM auth_attempts WHERE expires_at<=?');
     const hit = prepare('INSERT INTO auth_attempts VALUES (?, 1, ?) ON CONFLICT(bucket) DO UPDATE SET hits=auth_attempts.hits+1 WHERE auth_attempts.hits<? RETURNING hits');
     const resetAttempts = prepare('DELETE FROM auth_attempts WHERE bucket=?');
     const studyItems = prepare('SELECT payload FROM study_items WHERE user_id=? AND kind=? ORDER BY updated_at DESC, item_id');
+    const studyItem = prepare('SELECT payload FROM study_items WHERE user_id=? AND kind=? AND item_id=?');
     const saveStudyItem = prepare(`INSERT INTO study_items (user_id,kind,item_id,payload,updated_at) VALUES (?,?,?,?,?)
         ON CONFLICT(user_id,kind,item_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
         WHERE study_items.payload=? OR study_items.payload=excluded.payload RETURNING item_id`);
@@ -75,8 +83,14 @@ function statements(prepare) {
         saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications, studyItems, saveStudyItem,
         accountId, updateProfile, passwordState, updatePassword, removeUserSessions, reserveReset, findReset, consumeReset, removeReset, expireResets,
         findStudent, editStudent, deleteStudent, expireDeletedEmail, audit, auditTotal, auditPage, dbSummary, matchingAccounts,
-        enableTeaching, reserveLoginLink, consumeLoginLink, removeLoginLink, expireLoginLinks, removeUserLoginLinks, loginLinkUser };
+        enableTeaching, reserveLoginLink, consumeLoginLink, removeLoginLink, expireLoginLinks, removeUserLoginLinks, loginLinkUser,
+        expireEmptyAccounts, googleAccount, addSharedGame, sharedGame, studyItem };
 }
+
+const sharedGameSchema=`CREATE TABLE IF NOT EXISTS shared_games (
+    code TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL, UNIQUE(user_id,item_id)
+);`;
 
 const loginLinkSchema=`CREATE TABLE IF NOT EXISTS login_links (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -141,7 +155,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
         if (version <= 4) db.exec('ALTER TABLE users ADD COLUMN avatar_icon TEXT; ALTER TABLE users ADD COLUMN avatar TEXT;' + resetSchema + 'PRAGMA user_version=5');
         if (version <= 5) db.exec(auditSchema + 'PRAGMA user_version=6');
         if (version <= 6) db.exec('ALTER TABLE users ADD COLUMN teacher_enabled INTEGER NOT NULL DEFAULT 0;' + loginLinkSchema + 'PRAGMA user_version=7');
-        else if (version !== 7) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 7) db.exec('ALTER TABLE users ADD COLUMN google_subject TEXT; CREATE UNIQUE INDEX users_google_subject ON users(google_subject); ALTER TABLE sessions ADD COLUMN teacher_mode INTEGER NOT NULL DEFAULT 0;' + sharedGameSchema + 'PRAGMA user_version=8');
+        else if (version !== 8) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -163,12 +178,20 @@ export function sqliteAuthStore(databasePath = defaultPath) {
     }
     function saveSession(userId, session) {
         store.removeExpired.run(session.now);
-        store.addSession.run(session.digest, userId, session.expiresAt, session.now);
+        store.addSession.run(session.digest, userId, session.expiresAt, session.now, Number(Boolean(session.teacher)));
+        if (session.teacher) store.enableTeaching.get(userId);
         if (session.previousDigest) store.removeSession.run(session.previousDigest);
     }
     return {
         ...store,
         engine:'sqlite',
+        signInFromGoogle(fields, session) {
+            return transaction(() => {
+                const user=store.googleAccount.get(...fields);
+                if (user) saveSession(user.id,session);
+                return user;
+            });
+        },
         addAccount(fields, session, verification) {
             return transaction(() => {
                 if (verification && store.consumeVerification.get(verification,Date.now())?.email!==fields[2]) return null;
@@ -190,7 +213,7 @@ export function sqliteAuthStore(databasePath = defaultPath) {
             return transaction(() => {
                 const reset = store.consumeReset.get(digest,Date.now());
                 if (!reset) return false;
-                store.updatePassword.run(salt,hash,reset.user_id);
+                store.updatePassword.run(salt,hash,Date.now(),reset.user_id);
                 store.removeUserSessions.run(reset.user_id);
                 store.removeUserLoginLinks.run(reset.user_id);
                 record(store,'password-reset',reset.user_id,reset.user_id);
@@ -241,6 +264,10 @@ const postgresSchema = `
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_icon TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS teacher_enabled INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS google_subject TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_google_subject ON users(google_subject);
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS teacher_mode INTEGER NOT NULL DEFAULT 0;
+    ${sharedGameSchema}
     ${verificationSchema}
     ${studySchema}
     ${resetSchema}
@@ -293,7 +320,8 @@ export async function postgresAuthStore(connectionString) {
 
     async function saveSession(store, userId, session) {
         await store.removeExpired.run(session.now);
-        await store.addSession.run(session.digest, userId, session.expiresAt, session.now);
+        await store.addSession.run(session.digest, userId, session.expiresAt, session.now, Number(Boolean(session.teacher)));
+        if (session.teacher) await store.enableTeaching.get(userId);
         if (session.previousDigest) await store.removeSession.run(session.previousDigest);
     }
 
@@ -301,6 +329,12 @@ export async function postgresAuthStore(connectionString) {
     return {
         ...store,
         engine:'postgresql',
+        signInFromGoogle: (fields,session)=>transaction(async client=>{
+            const store=postgresStatements(client);
+            const user=await store.googleAccount.get(...fields);
+            if (user) await saveSession(store,user.id,session);
+            return user;
+        }),
         addAccount: (fields, session, verification) => transaction(async client => {
             const store = postgresStatements(client);
             if (verification && (await store.consumeVerification.get(verification,Date.now()))?.email!==fields[2]) return null;
@@ -323,7 +357,7 @@ export async function postgresAuthStore(connectionString) {
             if (!reset) return false;
             await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[reset.user_id]);
             if (!await store.consumeReset.get(digest,Date.now())) return false;
-            await store.updatePassword.run(salt,hash,reset.user_id);
+            await store.updatePassword.run(salt,hash,Date.now(),reset.user_id);
             await store.removeUserSessions.run(reset.user_id);
             await store.removeUserLoginLinks.run(reset.user_id);
             await record(store,'password-reset',reset.user_id,reset.user_id);

@@ -1,0 +1,14 @@
+.class-game {min-height:100svh;display:grid;place-items:center;padding:clamp(16px,5vw,56px);background:radial-gradient(ellipse at 20% 0,#3f6546,#11241b 66%);color:#f1fbe8}
+.class-game-card {width:min(100%,680px);display:grid;gap:18px;padding:clamp(18px,5vw,42px);border-radius:24px;border:1px solid #72916e;background:#1c3528;overflow-wrap:anywhere}
+.class-game-card h1 {font-size:clamp(28px,5vw,48px);line-height:1.05}
+.class-game-brand {display:inline-flex;align-items:center;justify-self:start;gap:6px;color:#dcfc74;font-weight:750}
+.class-game-card .btn {justify-self:start;color:#eaf8dc;background:#335240;border-color:#789871}
+.class-game-card .btn.primary {background:#dcfc74;color:#172a16}
+.class-game-options {display:grid;gap:8px;margin:14px 0 18px;border:0;padding:0;min-width:0}
+.class-game-options legend {font-weight:700;font-size:1.18rem;margin-bottom:10px}
+.class-game-options label {display:flex;align-items:flex-start;gap:10px;border:1px solid #648262;border-radius:10px;padding:12px;cursor:pointer}
+.class-game-options label:has(:checked) {background:#405f3b;border-color:#dcfc74}
+.class-game-options input {margin-top:4px;accent-color:#dcfc74}
+.class-game-results {display:grid;gap:12px;padding-inline-start:24px}
+.class-game-results p {margin-top:4px;color:#cadfc5}
+.teacher-area .topbar-inner {justify-content:space-between}

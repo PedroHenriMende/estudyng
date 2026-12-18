@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Download, FileText, Film, Presentation, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Download, FileText, Film, Gamepad2, Presentation, Sparkles } from 'lucide-react';
 import { api, localEdition } from './state';
-import type { Account } from './auth';
 import type { StudyQuestion } from './study-types';
 import type { StudyPdf } from './study-pdf';
 import { useStudyWorkspace } from './study-workspace';
 
-const formats={slides:'Apresentação',guide:'Guia de estudo',video:'Roteiro de vídeo',quiz:'Questionário',exam:'Prova'} as const;
+const formats={slides:'Apresentação',guide:'Guia de estudo',video:'Roteiro de vídeo',quiz:'Questionário',exam:'Prova',game:'Jogo para a turma'} as const;
 type Kind=keyof typeof formats;
 type Material={id:string;title:string;kind:Kind;sections:{title:string;body:string}[];questions?:StudyQuestion[]};
 
@@ -74,16 +73,17 @@ async function renderVideo(material:Material,signal:AbortSignal) {
   } finally {stream.getTracks().forEach(track=>track.stop());}
 }
 
-export function MaterialStudio({teacher,account,onAccount,onAsk}:{teacher:boolean;account?:Account;onAccount?:(value:Account)=>void;onAsk?:(topic:string)=>void}) {
+export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:string)=>void}) {
   const workspace=useStudyWorkspace<Material>('materials','estudyng.materials.v1');
   const [kind,setKind]=useState<Kind>(teacher?'exam':'slides');
   const [topic,setTopic]=useState(()=>new URLSearchParams(location.hash.split('?')[1]??'').get('tema')?.slice(0,350)??'');
   const [pdf,setPdf]=useState<StudyPdf>();
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [active,setActive]=useState<string>(),[slide,setSlide]=useState(0),[answers,setAnswers]=useState(false);
+  const [shared,setShared]=useState<{id:string;url:string}>();
   const abort=useRef<AbortController>(null);
   const current=workspace.items.find(item=>item.id===active);
-  const available=teacher?(['exam','quiz','slides','guide','video'] as const):(['slides','guide','video'] as const);
+  const available=teacher?(['exam','quiz','game','slides','guide','video'] as const):(['slides','guide','video'] as const);
   useEffect(()=>()=>abort.current?.abort(),[]);
 
   async function run(action:(signal:AbortSignal)=>Promise<void>) {
@@ -107,19 +107,15 @@ export function MaterialStudio({teacher,account,onAccount,onAsk}:{teacher:boolea
   return <div className="material-studio">
     <header className="space-heading"><span className="space-mark">{teacher?<BookOpen/>:<Presentation/>}</span><h1>{teacher?'Estúdio do professor':'Materiais de estudo'}</h1>
       <p>{teacher?'Crie avaliações exigentes e prepare aulas a partir do conteúdo da turma.':'Transforme um tópico ou uma apostila em apresentação, guia ou roteiro.'}</p></header>
-    {localEdition?<p className="notice">A geração de materiais com IA está disponível na edição com servidor.</p>:teacher&&!account?.teacherEnabled?
-      <section className="panel pad"><h2>Ative o modo professor</h2><p>Crie avaliações e materiais privados usando sua conta do Estudyng.</p>
-        <button className="btn primary" type="button" disabled={busy||!onAccount} onClick={()=>void run(async signal=>{
-          const result=await api<{user:Account}>('auth/teacher',{},signal);onAccount?.(result.user);
-        })}>Ativar modo professor</button></section>:
+    {localEdition?<p className="notice">A geração de materiais com IA está disponível na edição com servidor.</p>:
       <div className="material-grid">
         <form className="panel pad material-form" onSubmit={submit}>
           <div className="material-formats" role="group" aria-label="Formato do material">{available.map(value=><button type="button" className="btn" key={value} aria-pressed={kind===value}
-            onClick={()=>setKind(value)} disabled={busy}>{value==='video'?<Film size={16}/>:value==='slides'?<Presentation size={16}/>:<FileText size={16}/>} {formats[value]}</button>)}</div>
+            onClick={()=>setKind(value)} disabled={busy}>{value==='video'?<Film size={16}/>:value==='slides'?<Presentation size={16}/>:value==='game'?<Gamepad2 size={16}/>:<FileText size={16}/>} {formats[value]}</button>)}</div>
           <label className="input-label">Tema e objetivos<textarea value={topic} onChange={event=>setTopic(event.target.value)} minLength={3} maxLength={350} rows={3} required/></label>
           <label className="input-label">Etapa<select name="stage" defaultValue="general"><option value="general">Formação livre</option><option value="fundamental">Ensino fundamental</option><option value="medio">Ensino médio</option><option value="superior">Ensino superior</option></select></label>
-          {(kind==='exam'||kind==='quiz')&&<div className="inline wrap"><label className="input-label">Questões<select name="quantity">{[3,5,8,10].map(n=><option key={n}>{n}</option>)}</select></label>
-            <label className="input-label">Tipo<select name="style"><option value="mixed">Mistas</option><option value="objective">Objetivas</option><option value="written">Discursivas</option></select></label></div>}
+          {(kind==='exam'||kind==='quiz'||kind==='game')&&<div className="inline wrap"><label className="input-label">Questões<select name="quantity">{[3,5,8,10].map(n=><option key={n}>{n}</option>)}</select></label>
+            {kind!=='game'&&<label className="input-label">Tipo<select name="style"><option value="mixed">Mistas</option><option value="objective">Objetivas</option><option value="written">Discursivas</option></select></label>}</div>}
           <label className="input-label">Material de referência<textarea name="reference" maxLength={6000} rows={4} placeholder="Cole anotações, critérios ou um trecho da aula"/></label>
           <label className="input-label">Apostila ou edital em PDF<input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event=>{
             const file=event.target.files?.[0];event.currentTarget.value='';if(file)void run(async signal=>{
@@ -145,11 +141,16 @@ export function MaterialStudio({teacher,account,onAccount,onAsk}:{teacher:boolea
               {answers&&<p>{question.correct>=0&&<b>{question.options[question.correct]}. </b>}{question.feedback}</p>}</li>)}</ol>
               <button className="btn" onClick={()=>setAnswers(value=>!value)}>{answers?'Ocultar gabarito':'Ver gabarito e critérios'}</button></>}
             <div className="inline wrap"><button className="btn" onClick={()=>download(current,false)}><Download size={16}/> Baixar material</button>
+              {teacher&&current.kind==='game'&&<button className="btn primary" disabled={busy||workspace.syncing||Boolean(workspace.error)} onClick={()=>void run(async signal=>{
+                const {code}=await api<{code:string}>('class-game/share',{itemId:current.id},signal);
+                setShared({id:current.id,url:location.origin+'/#/turma/'+code});
+              })}><Gamepad2 size={16}/> Gerar link para a turma</button>}
               {current.kind==='video'&&<button className="btn" disabled={busy} onClick={()=>void run(async signal=>{
                 setNotice('Renderizando o vídeo. Mantenha esta página aberta…');await renderVideo(current,signal);
               })}><Film size={16}/> Exportar vídeo sem áudio</button>}
               {current.questions&&<button className="btn" onClick={()=>download(current,true)}>Baixar com gabarito</button>}
               {onAsk&&<button className="btn" onClick={()=>onAsk(current.title)}>Revisar com o tutor</button>}</div>
+            {shared?.id===current.id&&<label className="input-label">Link da turma<input readOnly value={shared.url} onFocus={event=>event.currentTarget.select()}/><a href={shared.url} target="_blank" rel="noreferrer">Abrir jogo da turma</a></label>}
             {current.questions&&<p className="muted">Revise as questões e o gabarito antes de aplicar.</p>}
           </article>}
         </div>

@@ -22,7 +22,7 @@ function send(base, route, body, headers = {}) {
     });
 }
 
-test('link de acesso de aluno é único e a modalidade professor só altera a própria conta',async()=>{
+test('link de acesso é único e o acesso de professor é uma sessão separada',async()=>{
     let signup,magic;
     const mailer={available:true,send:async(_email,token)=>{signup=token;},sendLogin:async(_email,token)=>{magic=token;}};
     const auth=createAuth(':memory:',mailer);
@@ -41,13 +41,57 @@ test('link de acesso de aluno é único e a modalidade professor só altera a pr
         const cookie=response.headers.get('set-cookie').split(';')[0];
         const exam=await fetch(base+'/api/study/material',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({kind:'exam',topic:'História'})});
         assert.equal(exam.status,403);
-        assert.equal((await send(base,'teacher',{})).status,401);
-        const selected=await send(base,'teacher',{role:'manager'},{cookie});
+        assert.equal((await send(base,'teacher',{role:'manager'},{cookie})).status,404);
+        const selected=await send(base,'login',{...credentials,role:'teacher'});
         assert.equal(selected.status,200);
         const {user}=await selected.json();
-        assert.equal(user.role,'student');assert.equal(user.teacherEnabled,true);
+        assert.equal(user.role,'student');assert.equal(user.teacherMode,true);
+        const headers={cookie:selected.headers.get('set-cookie').split(';')[0]};
         assert.equal((await fetch(base+'/api/manager/audit',{headers:{cookie}})).status,403);
-        assert.equal((await (await fetch(base+'/api/auth/session',{headers:{cookie}})).json()).user.teacherEnabled,true);
+        assert.equal((await (await fetch(base+'/api/auth/session',{headers:{cookie}})).json()).user.teacherMode,undefined);
+        assert.equal((await (await fetch(base+'/api/auth/session',{headers})).json()).user.teacherMode,true);
+        const path=base+'/api/study/workspace/materials', share=base+'/api/class-game/share';
+        const item={id:'game-1',title:'Frações',kind:'game',sections:[],questions:[{prompt:'Quanto é a metade de 8?',options:['2','4','6'],correct:1,feedback:'Divida 8 por 2.'}]};
+        const post=(url,body,session={})=>fetch(url,{method:'POST',headers:{'content-type':'application/json',...session},body:JSON.stringify(body)});
+        assert.equal((await post(path,{item,previous:null},{cookie})).status,403);
+        assert.equal((await post(path,{item,previous:null},headers)).status,200);
+        assert.deepEqual(await (await fetch(path,{headers:{cookie}})).json(),[]);
+        assert.equal((await post(share,{itemId:item.id},{cookie})).status,403);
+        const {code}=await (await post(share,{itemId:item.id},headers)).json();
+        assert.equal((await (await post(share,{itemId:item.id},headers)).json()).code,code);
+        const publicPath=base+'/api/class-game/'+code;
+        assert.deepEqual(await (await fetch(publicPath)).json(),{title:item.title,questions:[{prompt:item.questions[0].prompt,options:item.questions[0].options}]});
+        assert.equal((await post(publicPath,{answers:[1]}).then(response=>response.json())).results[0].passed,true);
+    } finally {await close(app);}
+});
+
+test('Gmail confirmado reaproveita a conta, as conversas e as trilhas',async()=>{
+    let token;
+    const auth=createAuth(':memory:',{available:true,send:async(_email,value)=>{token=value;}});
+    const app=createApp({auth,secureCookies:false});
+    const base=await listen(app);
+    const email='estudante@gmail.com';
+    try {
+        await send(base,'requestEmail',{email});
+        const response=await send(base,'register',{...registration,email,verificationToken:token});
+        const {user}=await response.json();
+        const headers={cookie:response.headers.get('set-cookie').split(';')[0],'content-type':'application/json'};
+        const trail={id:'trail-1',title:'Matemática',goal:'Revisar frações',steps:[]};
+        const chat={id:'chat-1',title:'Revisão',messages:[{role:'user',text:'O que é uma fração?'}]};
+        for (const [kind,item] of [['projects',trail],['sessions',chat]]) {
+            const saved=await fetch(base+'/api/study/workspace/'+kind,{method:'POST',headers,body:JSON.stringify({item,previous:null})});
+            assert.equal(saved.status,200);
+        }
+        const fakeRequest={headers:{},socket:{remoteAddress:'127.0.0.1'}};
+        const google=await auth.googleLogin(fakeRequest,{email,name:'Estudante',sub:'123456789'},true);
+        assert.equal(google.user.id,user.id);
+        const nextHeaders={cookie:'estudyng_session='+google.token};
+        assert.equal((await (await fetch(base+'/api/auth/session',{headers:nextHeaders})).json()).user.teacherMode,true);
+        for (const [kind,item] of [['projects',trail],['sessions',chat]]) {
+            const items=await (await fetch(base+'/api/study/workspace/'+kind,{headers:nextHeaders})).json();
+            assert.deepEqual(items,[item]);
+        }
+        assert.equal((await auth.googleLogin(fakeRequest,{email,name:'Outra conta',sub:'987456123'},false)).status,401);
     } finally {await close(app);}
 });
 

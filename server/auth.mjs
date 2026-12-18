@@ -19,8 +19,9 @@ const verificationCooldown = 60 * 1000;
 const invalidReset = {status:400,error:'Link inválido, expirado ou já usado. Solicite outro link.'};
 const avatarIcons = new Set(['sparkles','book','rocket','planet','leaf','gamepad']);
 
-function accountDetails({id,name,email,role,avatar_icon,avatar,teacher_enabled}) {
-    return {id,name,email,role,...(avatar_icon && {avatarIcon:avatar_icon}),...(avatar && {avatar}),...(teacher_enabled && {teacherEnabled:true})};
+function accountDetails({id,name,email,role,avatar_icon,avatar,teacher_enabled,teacher_mode}) {
+    return {id,name,email,role,...(avatar_icon && {avatarIcon:avatar_icon}),...(avatar && {avatar}),
+        ...(teacher_enabled && {teacherEnabled:true}),...(teacher_mode && {teacherMode:true})};
 }
 
 function validAvatar(avatar) {
@@ -84,6 +85,7 @@ export async function createPostgresAuth(connectionString, mailer = verification
 }
 
 function buildAuth(store, mailer) {
+    const requireVerifiedEmail=Boolean(mailer)||process.env.ESTUDYNG_CLOUD==='1';
     async function limit(req, purpose, email) {
         const now = Date.now();
         const ip = clientIP(req);
@@ -102,11 +104,11 @@ function buildAuth(store, mailer) {
         if (token) await store.removeSession.run(hashToken(token));
     }
 
-    function newSession(req) {
+    function newSession(req, teacher=false) {
         const now = Date.now();
         const token = randomBytes(32).toString('base64url');
         const previous = sessionToken(req);
-        return { token, digest:hashToken(token), expiresAt:now + sessionSeconds * 1000, now,
+        return { token, digest:hashToken(token), expiresAt:now + sessionSeconds * 1000, now, teacher,
             previousDigest:previous ? hashToken(previous) : undefined };
     }
 
@@ -134,9 +136,14 @@ function buildAuth(store, mailer) {
     }
 
     return {
-        emailVerification: Boolean(mailer),
+        emailVerification: requireVerifiedEmail,
         passwordRecovery: Boolean(mailer?.available && mailer.sendReset),
         emailLogin: Boolean(mailer?.available && mailer.sendLogin),
+        async purgeUnverified() {
+            const now=Date.now();
+            await store.expireVerifications.run(now);
+            if (mailer?.available) await store.expireEmptyAccounts.run(now-30*86400000);
+        },
         close() { return store.close(); },
         async user(req) {
             const token = sessionToken(req);
@@ -144,7 +151,7 @@ function buildAuth(store, mailer) {
             const now = Date.now();
             const hash = hashToken(token);
             const session = await store.findSession.get(hash, now);
-            if (!session) return null;
+            if (!session || (requireVerifiedEmail && session.role==='student' && !session.email_verified_at)) return null;
             if (now - session.last_seen_at >= heartbeatInterval) await store.touchSession.run(now, hash, now, now-heartbeatInterval);
             return accountDetails(session);
         },
@@ -156,9 +163,28 @@ function buildAuth(store, mailer) {
             const row=await store.updateProfile.get(displayName,avatarIcon,avatar,userId);
             return row ? {status:200,user:accountDetails(row)} : {status:401,error:'Entre para continuar.'};
         },
-        async enableTeacher(userId) {
-            const user=await store.enableTeaching.get(userId);
-            return user?accountDetails(user):null;
+        async googleLogin(req,{email:address,name:displayName,sub},teacher) {
+            const email=normalizeEmail(address), name=normalizeName(displayName).slice(0,80);
+            if (!validEmail(email) || typeof sub!=='string' || !/^[A-Za-z0-9_-]{1,255}$/.test(sub)) return invalidCredentials;
+            const session=newSession(req,teacher);
+            let user;
+            try {
+                user=await store.signInFromGoogle([randomUUID(),validName(name)?name:'Estudante',email,randomBytes(16),randomBytes(64),session.now,session.now,sub],session);
+            } catch (error) {
+                if (error.code!=='23505' && error.errcode!==2067) throw error;
+            }
+            return user?{user:accountDetails({...user,teacher_mode:teacher}),token:session.token}:invalidCredentials;
+        },
+        async shareGame(userId,itemId) {
+            const item=await store.studyItem.get(userId,'materials',itemId);
+            if (!item || JSON.parse(item.payload).kind!=='game') return;
+            const code=randomBytes(12).toString('base64url');
+            const row=await store.addSharedGame.get(code,userId,itemId,item.payload);
+            return row?.code;
+        },
+        async sharedGame(code) {
+            const row=await store.sharedGame.get(code);
+            return row?JSON.parse(row.payload):null;
         },
         async managerDashboard(requestedPage, search='') {
             const now = Date.now();
@@ -227,7 +253,7 @@ function buildAuth(store, mailer) {
             return {status:202};
         },
         async register(req, body) {
-            if (!mailer && body.verificationToken===undefined) return createAccount(body,'student',req);
+            if (!requireVerifiedEmail && body.verificationToken===undefined) return createAccount(body,'student',req);
             const token = body.verificationToken;
             if (typeof token!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return invalidVerification;
             const digest = hashToken(token);
@@ -265,7 +291,7 @@ function buildAuth(store, mailer) {
             const now=Date.now();
             const allowed=await store.hit.get('email-login:address:'+hashToken(email),now+2*verificationLifetime,4);
             const account=await store.accountId.get(email);
-            if(allowed&&account?.role==='student') {
+            if(allowed&&account?.role==='student'&&account.email_verified_at) {
                 const token=randomBytes(32).toString('base64url'),digest=hashToken(token);
                 await store.expireLoginLinks.run(now);
                 const reserved=await store.reserveLoginLink.get(account.id,digest,now+verificationLifetime,now,now-verificationCooldown);
@@ -308,7 +334,8 @@ function buildAuth(store, mailer) {
         async login(req, body) {
             const email = normalizeEmail(body.email);
             const password = body.password;
-            const role = body.role ?? 'student';
+            const teacher=body.role==='teacher';
+            const role = teacher?'student':body.role ?? 'student';
             if (role!=='student' && role!=='manager') return invalidCredentials;
             if (!email || email.length > 254 || typeof password !== 'string' || password.length > 128) return invalidCredentials;
             const blocked = await limit(req, 'login', email);
@@ -319,10 +346,11 @@ function buildAuth(store, mailer) {
                 if(role==='manager') await store.record('manager-login-failed',null,user?.role==='manager'?user.id:null);
                 return invalidCredentials;
             }
+            if (requireVerifiedEmail && role==='student' && !user.email_verified_at) return {status:403,error:'Confirme seu e-mail por meio da opção Esqueci minha senha.'};
             await store.resetAttempts.run('login:account:' + clientIP(req) + ':' + email);
-            const session = newSession(req);
+            const session = newSession(req,teacher);
             if (!await store.replaceSession(user.id,session,user.password_hash,role)) return invalidCredentials;
-            return {user:accountDetails(user),token:session.token};
+            return {user:accountDetails({...user,teacher_mode:teacher}),token:session.token};
         }
     };
 }

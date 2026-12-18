@@ -13,6 +13,7 @@ import { ExamPage } from './exam';
 import './styles.css';
 import { StudyStudio } from './study';
 import { MaterialStudio } from './material-studio';
+import { ClassGame } from './class-game';
 import { StudyRobot } from './study-companion';
 import { ProgressDashboard } from './progress-dashboard';
 import { StudyIntro } from './design/study-intro';
@@ -475,7 +476,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
           {item('dashboard','Início',Sparkles)}
           {item('dashboard/tutor','Tutor',BookOpen)}
           {item('materiais','Materiais',Presentation)}
-          {item('professor','Professor',GraduationCap)}
+          {!localEdition&&item('professor/entrar','Professor',GraduationCap)}
           {item('jogos','Jogos',Gamepad2)}
           {categories.map(group=>{
             const expanded=openGroup===group.id;
@@ -529,7 +530,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
         {page==='desempenho'&&<ProgressDashboard progress={progress} exercises={catalog}/>}
         {page==='experiencias'&&(scene?<ExperienceScene id={scene.id}/>:<ExperienceIndex progress={progress}/>)}
         {page==='pro'&&<ProPage/>}
-        {(page==='materiais'||page==='professor')&&<MaterialStudio teacher={page==='professor'} account={account} onAccount={onProfile}
+        {page==='materiais'&&<MaterialStudio teacher={false}
           onAsk={topic=>{location.hash='#/dashboard/tutor?pergunta='+encodeURIComponent('Me ajude a revisar '+topic);}}/>}
         {!routeNames[page]&&<div className="panel empty"><h2>Página indisponível</h2><a className="btn" href={href('dashboard')}>Voltar ao início</a></div>}
       </>}
@@ -541,4 +542,24 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><SessionGate>{(account,logout,onProfile)=><App account={account} logout={logout} onProfile={onProfile}/>}</SessionGate></StrictMode>);
+function Root() {
+  const gameCode=()=>location.hash.match(/^#\/turma\/([\w-]{16})$/)?.[1];
+  const [code,setCode]=useState(gameCode);
+  useEffect(()=>{
+    const update=()=>setCode(gameCode());
+    window.addEventListener('hashchange',update);
+    return ()=>window.removeEventListener('hashchange',update);
+  },[]);
+  if (code&&!localEdition) return <ClassGame key={code} code={code}/>;
+  return <SessionGate>{(account,logout,onProfile)=>account?.teacherMode&&logout&&onProfile
+    ? <div className="shell teacher-area">
+      <header className="topbar"><div className="topbar-inner">
+        <a className="brand" href="#/professor"><span className="brand-icon"><GraduationCap size={20}/></span><b>estudyng<span>.</span></b></a>
+        <AccountMenu account={account} logout={logout} onProfile={onProfile}/>
+      </div></header>
+      <main className="content"><MaterialStudio teacher/></main>
+    </div>
+    : <App account={account} logout={logout} onProfile={onProfile}/>}</SessionGate>;
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><Root/></StrictMode>);

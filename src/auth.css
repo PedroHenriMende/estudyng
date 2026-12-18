@@ -41,15 +41,16 @@
   .auth-pane[data-pointer=active]::before {opacity:1}
 }
 .auth-entry {
-  --glass-spot:0%;position:relative;isolation:isolate;display:inline-grid;grid-template-columns:repeat(2,minmax(0,1fr));
-  width:min(100%,234px);padding:4px;margin-bottom:18px;border:1px solid #a4bc90b0;border-radius:24px;
+  --glass-spot:0%;position:relative;isolation:isolate;display:inline-grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  width:min(100%,342px);padding:4px;margin-bottom:18px;border:1px solid #a4bc90b0;border-radius:24px;
   background:linear-gradient(150deg,#fffffff2 0%,#e2eedbbd 52%,#a4c68f63 100%);backdrop-filter:blur(18px) saturate(1.2);
   box-shadow:inset 0 1px 1px #fff,inset 0 -1px 1px #6a8b4f36,0 5px 12px #2e502719;
   touch-action:pan-y;user-select:none;
 }
-.auth-entry[data-role=manager] {--glass-spot:100%}
+.auth-entry[data-role=teacher] {--glass-spot:100%}
+.auth-entry[data-role=manager] {--glass-spot:200%}
 .auth-entry-lens {
-  position:absolute;z-index:-1;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:19px;border:1px solid #7497647a;
+  position:absolute;z-index:-1;inset:4px auto 4px 4px;width:calc((100% - 8px) / 3);border-radius:19px;border:1px solid #7497647a;
   translate:var(--glass-drag,var(--glass-spot)) 0;
   background:radial-gradient(ellipse 70% 52% at 50% 0%,#fffdf3e8,transparent 82%),
     radial-gradient(ellipse 28% 70% at 2% 50%,#f2ffd5a1,transparent 80%),radial-gradient(ellipse 28% 70% at 98% 50%,#edfbc8a1,transparent 80%),
@@ -65,6 +66,8 @@
 .auth-entry[data-dragging] a {cursor:grabbing}
 .auth-pane h1 {font-weight:765;font-size:clamp(31px,3.7vw,51px);line-height:1.02;letter-spacing:-.07em}
 .auth-form-content>p {margin-top:10px;color:#4d5f45;font-size:14px}
+.auth-google {display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;width:100%;border:1px solid #747775;border-radius:22px;background:#fff;color:#1f1f1f;font:500 14px Arial,sans-serif;margin:8px 0 14px}
+.auth-google:hover {background:#f3f6fc}
 .auth-form {margin:24px 0 16px}
 .auth-form fieldset {display:grid;gap:13px;margin:0;padding:0;border:0;min-width:0}
 .auth-field {display:grid;gap:5px;color:#283822;font-size:13px;font-weight:660}

@@ -14,20 +14,21 @@ function balanceOptions(question) {
 }
 
 export async function generateMaterial({kind,topic,reference,stage,quantity,style,document}, teacher, signal) {
-    const assessment=kind==='exam'||kind==='quiz';
+    const assessment=kind==='exam'||kind==='quiz'||kind==='game';
     if ((!assessment&&!Object.hasOwn(formats,kind)) || typeof topic!=='string'||topic.trim().length<3||topic.length>350)
         throw new TypeError('Escolha um formato e informe um tema entre 3 e 350 caracteres.');
     if (assessment&&!teacher) return null;
     const context={reference,document,stage,quantity,level:assessment?'avançado':'intermediário'};
-    const objective=style==='objective'?'Somente questões objetivas.':style==='written'?'Somente questões discursivas.':'Combine questões objetivas e discursivas.';
+    const objective=kind==='game'||style==='objective'?'Somente questões objetivas.':style==='written'?'Somente questões discursivas.':'Combine questões objetivas e discursivas.';
     const prompt=assessment
         ? `${objective} Tema e objetivos: ${topic}. Crie uma ${kind==='exam'?'prova':'atividade'} exigente. Use situações novas e combine raciocínio, aplicação e interpretação. Para alternativas, use distratores baseados em erros verossímeis, extensão e estrutura similares, uma única resposta defensável e gabarito comentado. Evite pistas de comprimento, opções absurdas e «todas as anteriores». Nas discursivas, peça justificativa e inclua critérios de correção.`
         : `Crie ${formats[kind]} sobre: ${topic}. Devolva apenas JSON com {"title":"título curto","sections":[{"title":"título","body":"texto"}]}. Use de 4 a 7 seções. ${kind==='video'?'Cada seção representa uma cena. Em body, inclua o que aparece em tela e a fala.':''} Se houver material fornecido, indique os trechos ou páginas que sustentam as afirmações e sinalize lacunas.`;
     const ai=await studyReply({mode:assessment?'worksheet':'chat',messages:[{role:'user',content:prompt}],context},signal);
     if(ai.source==='library')throw new Error('É necessário conectar a IA para gerar este material.');
     if(assessment) {
-        if(!ai.questions.length)throw new Error('A IA não completou a avaliação.');
-        return {id:randomUUID(),title:topic.trim().slice(0,100),kind,sections:[],questions:ai.questions.map(balanceOptions)};
+        const questions=kind==='game'?ai.questions.filter(question=>question.correct>=0&&question.correct<question.options.length&&question.options.length>=2):ai.questions;
+        if(!questions.length)throw new Error('A IA não completou a avaliação.');
+        return {id:randomUUID(),title:topic.trim().slice(0,100),kind,sections:[],questions:questions.map(balanceOptions)};
     }
     let parsed;
     try {const start=ai.text.indexOf('{'),end=ai.text.lastIndexOf('}'); parsed=JSON.parse(ai.text.slice(start,end+1));}

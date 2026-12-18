@@ -1,14 +1,17 @@
 import { useRef } from 'react';
-import { GraduationCap, ShieldCheck } from 'lucide-react';
+import { GraduationCap, Presentation, ShieldCheck } from 'lucide-react';
 
 type Gesture = { id:number; start:number; dragging:boolean };
 
-export function AccessGlass({manager,studentHref,managerHref}:{manager:boolean;studentHref:string;managerHref:string}) {
+type AccessRole='student'|'teacher'|'manager';
+const links=[['student','Aluno',GraduationCap],['teacher','Professor',Presentation],['manager','Gerente',ShieldCheck]] as const;
+
+export function AccessGlass({role,hrefs}:{role:AccessRole;hrefs:Record<AccessRole,string>}) {
   const gesture=useRef<Gesture|null>(null);
   const suppressClick=useRef(false);
   const target=(nav:HTMLElement,x:number)=>{
     const bounds=nav.getBoundingClientRect();
-    return Math.max(0,Math.min(1,(x-bounds.left-bounds.width*.25)/(bounds.width*.5)));
+    return Math.max(0,Math.min(2,(x-bounds.left)/(bounds.width/3)-.5));
   };
   function clear(nav:HTMLElement) {
     gesture.current=null;
@@ -16,7 +19,7 @@ export function AccessGlass({manager,studentHref,managerHref}:{manager:boolean;s
     nav.style.removeProperty('--glass-drag');
   }
 
-  return <nav className="auth-entry" aria-label="Tipo de acesso" data-role={manager?'manager':'student'}
+  return <nav className="auth-entry" aria-label="Tipo de acesso" data-role={role}
     onPointerDown={event=>{
       if (event.button!==0 || !event.isPrimary) return;
       suppressClick.current=false;
@@ -40,10 +43,10 @@ export function AccessGlass({manager,studentHref,managerHref}:{manager:boolean;s
       const nav=event.currentTarget;
       if (active.dragging) {
         suppressClick.current=true;
-        const next=target(nav,event.clientX)>=.5;
-        if (next!==manager) {
-          nav.dataset.role=next?'manager':'student';
-          location.hash=next?managerHref:studentHref;
+        const next=links[Math.round(target(nav,event.clientX))][0];
+        if (next!==role) {
+          nav.dataset.role=next;
+          location.hash=hrefs[next];
         }
       }
       clear(nav);
@@ -56,7 +59,6 @@ export function AccessGlass({manager,studentHref,managerHref}:{manager:boolean;s
       suppressClick.current=false;
     }}>
     <span className="auth-entry-lens" aria-hidden="true"/>
-    <a href={studentHref} aria-current={!manager?'page':undefined}><GraduationCap size={21} strokeWidth={1.9} aria-hidden="true"/>Aluno</a>
-    <a href={managerHref} aria-current={manager?'page':undefined}><ShieldCheck size={20} strokeWidth={1.9} aria-hidden="true"/>Gerente</a>
+    {links.map(([id,label,Icon])=><a key={id} href={hrefs[id]} aria-current={role===id?'page':undefined}><Icon size={21} strokeWidth={1.9} aria-hidden="true"/>{label}</a>)}
   </nav>;
 }

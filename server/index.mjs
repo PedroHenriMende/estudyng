@@ -10,6 +10,7 @@ import { findStudySources } from './study-sources.mjs';
 import { generateMaterial } from './study-material.mjs';
 import { createAuth, createPostgresAuth, sessionCookie } from './auth.mjs';
 import { serveJavaBrowser } from './java-browser.mjs';
+import { googleLogin } from './google-login.mjs';
 
 const dist = fileURLToPath(new URL('../dist',import.meta.url));
 const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.svg':'image/svg+xml','.webp':'image/webp','.json':'application/json','.woff2':'font/woff2','.gz':'application/gzip'};
@@ -31,10 +32,11 @@ const privatePage = /^\/(?:dashboard|java|trilhas|exercicios|uml|ide|papel|simul
 function validateStudyItem(kind, item) {
     if (!item || typeof item.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(item.id) ||
         typeof item.title !== 'string' || !item.title.trim() || item.title.length > 100) return false;
-    if (kind==='materials') return ['slides','guide','video','exam','quiz'].includes(item.kind) &&
+    if (kind==='materials') return ['slides','guide','video','exam','quiz','game'].includes(item.kind) &&
         Array.isArray(item.sections)&&item.sections.length<=8&&item.sections.every(section=>typeof section?.title==='string'&&typeof section.body==='string') &&
         (item.questions===undefined||(Array.isArray(item.questions)&&item.questions.length<=10&&item.questions.every(question=>
-            typeof question?.prompt==='string'&&typeof question.feedback==='string'&&Array.isArray(question.options)&&question.options.every(option=>typeof option==='string')&&Number.isInteger(question.correct))));
+            typeof question?.prompt==='string'&&typeof question.feedback==='string'&&Array.isArray(question.options)&&question.options.every(option=>typeof option==='string')&&Number.isInteger(question.correct)))) &&
+        (item.kind!=='game'||(item.questions?.length>0&&item.questions.every(question=>question.options.length>=2&&question.options.length<=6&&question.correct>=0&&question.correct<question.options.length)));
     if (kind === 'projects') return typeof item.goal === 'string' && item.goal.length <= 300 &&
         Array.isArray(item.steps) && item.steps.length <= 30 &&
         item.steps.every(step=>step && typeof step.id === 'string' && typeof step.done === 'boolean' &&
@@ -71,8 +73,9 @@ function createProviderProbe() {
     };
 }
 
-export function createApp({ databasePath, auth = createAuth(databasePath), secureCookies = process.env.ESTUDYNG_HTTPS === '1' } = {}) {
+export function createApp({ databasePath, auth = createAuth(databasePath), secureCookies = process.env.ESTUDYNG_HTTPS === '1', google = googleLogin() } = {}) {
     const probe=createProviderProbe();
+    const cleanup=()=>auth.purgeUnverified().catch(error=>console.error('Limpeza de verificações:',error.code??error.name));
     const app = createServer(async(req,res)=>{
         try {
             const url = new URL(req.url,'http://localhost');
@@ -80,9 +83,20 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
             const secure = secureCookies || Boolean(req.socket.encrypted);
             if (path==='/healthz' && req.method==='GET') return json(res,200,{ok:true});
             if (path.startsWith('/api/')) {
+                if (google && ['/api/auth/google','/api/auth/google/callback'].includes(path) && await google(req,res,url,auth)) return;
+                const game=path.match(/^\/api\/class-game\/([\w-]{16})$/)?.[1];
+                if (game && ['GET','POST'].includes(req.method)) {
+                    const item=await auth.sharedGame(game);
+                    if (!item || item.kind!=='game') return json(res,404,{error:'Jogo de turma indisponível.'});
+                    if (req.method==='GET') return json(res,200,{title:item.title,questions:item.questions.map(({prompt,options})=>({prompt,options}))});
+                    const {answers}=await readBody(req,4096)??{};
+                    if (!Array.isArray(answers)||answers.length!==item.questions.length||answers.some((answer,i)=>
+                        !Number.isInteger(answer)||answer < -1 || answer>=item.questions[i].options.length)) throw new TypeError('Respostas inválidas.');
+                    return json(res,200,{results:item.questions.map(({correct,feedback},i)=>({correct,feedback,passed:answers[i]===correct}))});
+                }
                 if (path==='/api/auth/session' && req.method==='GET') return json(res,200,{
                     user:await auth.user(req), ...(auth.emailVerification && {emailVerification:true}),
-                    ...(auth.passwordRecovery && {passwordRecovery:true}), ...(auth.emailLogin&&{emailLogin:true})
+                    ...(auth.passwordRecovery && {passwordRecovery:true}), ...(auth.emailLogin&&{emailLogin:true}), ...(google&&{googleLogin:true})
                 });
                 const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail|requestReset|resetPassword|requestLoginLink|loginLink)$/)?.[1];
                 const profile = path==='/api/auth/profile' && req.method==='POST';
@@ -106,7 +120,10 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 }
                 if (path==='/api/exercises' && req.method==='GET') return json(res,200,publicCatalog);
                 if (path==='/api/study/status' && req.method==='GET') return json(res,200,await studyStatus());
-                if (studyKind && req.method==='GET') return json(res,200,await auth.studyItems(user.id,studyKind));
+                if (studyKind && req.method==='GET') {
+                    const items=await auth.studyItems(user.id,studyKind);
+                    return json(res,200,studyKind==='materials'&&!user.teacherMode?items.filter(item=>!['exam','quiz','game'].includes(item.kind)):items);
+                }
                 if (req.method!=='POST') return json(res,404,{error:'Rota indisponível.'});
                 const origin = req.headers.origin;
                 const ownOrigin = (secure?'https://':'http://') + req.headers.host;
@@ -132,13 +149,18 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     res.setHeader('Set-Cookie',sessionCookie(result.token,secure));
                     return json(res,authAction==='register'?201:200,{user:result.user});
                 }
-                if (path==='/api/auth/teacher') return json(res,200,{user:await auth.enableTeacher(user.id)});
+                if (path==='/api/class-game/share') {
+                    if (!user.teacherMode) return json(res,403,{error:'Entre pelo acesso de professor para continuar.'});
+                    if (typeof body.itemId!=='string'||! /^[a-z0-9-]{1,80}$/.test(body.itemId)) throw new TypeError('Material inválido.');
+                    const code=await auth.shareGame(user.id,body.itemId);
+                    return code?json(res,200,{code}):json(res,404,{error:'Jogo salvo não encontrado.'});
+                }
                 if (path==='/api/study/material') {
                     const request=new AbortController();
                     res.once('close',()=>{if(!res.writableEnded)request.abort();});
                     try {
-                        const material=await generateMaterial(body,user.teacherEnabled,request.signal);
-                        return material?json(res,200,material):json(res,403,{error:'Ative a área do professor para gerar avaliações.'});
+                        const material=await generateMaterial(body,user.teacherMode,request.signal);
+                        return material?json(res,200,material):json(res,403,{error:'Entre pelo acesso de professor para gerar avaliações.'});
                     } catch(error) {
                         if(request.signal.aborted)return;
                         if(error instanceof TypeError)throw error;
@@ -148,7 +170,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 }
                 if (profile) {
                     const result=await auth.updateProfile(user.id,body);
-                    return json(res,result.status,result.error?{error:result.error}:{user:result.user});
+                    return json(res,result.status,result.error?{error:result.error}:{user:{...result.user,...(user.teacherMode&&{teacherMode:true})}});
                 }
                 if (managerRoute) {
                     const action=path.match(/^\/api\/manager\/accounts\/(edit|delete|revoke)$/)?.[1];
@@ -178,6 +200,8 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     const { item, previous } = body;
                     if (!validateStudyItem(studyKind,item) || (previous !== null && typeof previous !== 'string'))
                         return json(res,400,{error:'Dados de estudo inválidos.'});
+                    if (studyKind==='materials' && ['exam','quiz','game'].includes(item.kind) && !user.teacherMode)
+                        return json(res,403,{error:'Entre pelo acesso de professor para salvar avaliações.'});
                     return await auth.saveStudyItem(user.id,studyKind,item,previous)
                         ? json(res,200,{ok:true})
                         : json(res,409,{error:'Este item foi alterado em outro dispositivo. Atualize a página para ver a versão salva.'});
@@ -203,7 +227,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 let target;
                 if (user?.role==='manager') target='/gerente/painel';
                 else if (managerPage) target=user?'/dashboard':'/gerente/entrar';
-                else target=user || path==='/cadastro'?path.replace(/\/$/,''):'/entrar';
+                else target=user || ['/cadastro','/professor/entrar'].includes(path)?path.replace(/\/$/,''):path==='/professor'?'/professor/entrar':'/entrar';
                 return res.writeHead(302,{Location:'/#'+target,'Cache-Control':'no-store'}).end();
             }
             const decoded=decodeURIComponent(path);
@@ -228,7 +252,10 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
             return json(res,503,{error:'Executor ocupado ou indisponível. Tente novamente.'});
         }
     });
+    const cleanupTimer=setInterval(cleanup,3600000).unref();
+    app.once('listening',()=>{if(process.env.ESTUDYNG_CLOUD==='1') void cleanup();});
     app.on('close',async()=>{
+        clearInterval(cleanupTimer);
         try { await auth.close(); }
         catch (error) { console.error('Erro ao fechar o banco:',error.code ?? 'falha de conexão'); }
     });
