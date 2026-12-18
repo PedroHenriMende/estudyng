@@ -5,6 +5,7 @@ import { api, localEdition, StudyStorage } from './state';
 import { Smoke } from './smoke';
 import { ManagerDashboard } from './manager';
 import { StudyHeroTexture, useHeroPointer } from './design/study-motion';
+import { StudyGlobe } from './design/study-globe';
 import { AccessGlass } from './design/access-glass';
 import { AuthDots, AuthLoadingBar } from './design/auth-loader';
 import { AccountAvatar, ProfileDialog } from './profile';
@@ -206,6 +207,7 @@ function AuthPage({entry,emailVerification,passwordRecovery,onSubmit,onRecovered
         <StudyHeroTexture/>
         <Brand/>
         <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
+        <StudyGlobe/>
       </aside>
       <section className="auth-pane" ref={formGlass} data-hero-motion aria-labelledby="auth-title">
         {!recovery&&<AccessGlass manager={manager} studentHref={studentLogin} managerHref={managerLogin}/>}

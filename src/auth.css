@@ -13,7 +13,7 @@
 }
 .auth-smoke {position:absolute;z-index:-3;inset:0;width:100%;height:100%;visibility:hidden;mask-image:linear-gradient(#000 20%,#000a 65%,#0003)}
 .auth-smoke[data-ready] {visibility:visible}
-.auth-visual .auth-book {z-index:-2;mix-blend-mode:screen;opacity:.85;inset:8% -24% 3% -8%;pointer-events:none}
+.auth-visual .auth-book {z-index:-2;mix-blend-mode:screen;opacity:.28;inset:8% -24% 3% -8%;pointer-events:none}
 .auth-visual .auth-book::before {background-position:62% center;filter:hue-rotate(-150deg) saturate(.8) brightness(.77)}
 .auth-visual .auth-book::after {background:linear-gradient(0deg,#142719 4%,transparent 58%)}
 .auth-visual .studio-hero-dots {mask-image:radial-gradient(ellipse 62% 43% at 87% 30%,#000,transparent 80%)}
@@ -21,10 +21,13 @@
 .auth-brand>span {display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:#d9fa70;color:#172413}
 .auth-brand b {font-size:26px;font-weight:785;letter-spacing:-.075em}
 .auth-brand i {font-style:normal;color:#72a744}
-.auth-visual>.auth-brand,.auth-visual>p {position:relative;z-index:1}
+.auth-visual>.auth-brand,.auth-visual>p {position:relative;z-index:2}
 .auth-visual p {font-size:clamp(44px,5.8vw,80px);font-weight:775;line-height:.96;letter-spacing:-.078em;pointer-events:none}
 .auth-visual p span {display:block;clip-path:inset(-12% 0 -22%)}
 .auth-visual p em,.auth-visual .auth-brand i {font-style:normal;color:#d9fb68}
+.auth-visual .study-globe {width:min(66%,365px);inset:43% 5% auto auto;translate:0 -50%}
+.auth-visual .study-globe-controls {inset-block-end:2%}
+.auth-visual .study-globe-controls button:focus-visible {outline-color:#d9fb68}
 .auth-pane {
   width:100%;padding:clamp(22px,3.6vw,51px);border:1px solid #c7d9b9;border-radius:28px;
   position:relative;isolation:isolate;
@@ -104,10 +107,19 @@
 @media (max-width:720px) {
   .auth-page {padding:16px;place-items:start center}
   .auth-layout {grid-template-columns:minmax(0,1fr);gap:14px;max-width:500px}
-  .auth-visual {min-height:114px;padding:15px 18px;gap:9px;border-radius:19px;box-shadow:0 8px 22px #132a182c}
+  .auth-visual {
+    min-height:138px;padding:14px 16px;gap:6px 8px;border-radius:19px;box-shadow:0 8px 22px #132a182c;
+    display:grid;grid-template-columns:minmax(0,1fr) clamp(92px,25vw,136px);grid-template-rows:auto 1fr;align-items:center;
+  }
+  .auth-visual>.auth-brand {grid-column:1;grid-row:1}
+  .auth-visual>.auth-brand>span {width:32px;height:32px}
+  .auth-visual>.auth-brand b {font-size:23px}
   .auth-visual p {font-size:21px;line-height:1.1;letter-spacing:-.045em}
   .auth-visual p span {display:inline-block}
-  .auth-visual .auth-book {inset:-29% -19% -48% 29%;opacity:.52}
+  .auth-visual .auth-book {inset:-29% -19% -48% 29%;opacity:.23}
+  .auth-visual .study-globe {position:relative;grid-column:2;grid-row:1 / span 2;inset:auto;translate:none;width:100%;aspect-ratio:auto}
+  .auth-visual .study-globe-controls {position:relative;inset:auto;width:max-content;translate:none;margin:-5px auto 0;gap:0}
+  .auth-visual .study-globe-controls button {width:27px;height:27px}
   .auth-visual .studio-hero-dots {mask-image:radial-gradient(ellipse 46% 65% at 86% 42%,#000,transparent 90%)}
   .auth-pane {padding:21px 18px;border-radius:19px}
   .auth-form {margin-top:16px}
