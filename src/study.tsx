@@ -8,6 +8,7 @@ import { useStudyWorkspace } from './study-workspace';
 import { StudyProjects } from './study-projects';
 import type { StudyPdf } from './study-pdf';
 import { StudyGames } from './study-games';
+import { QuestionPractice } from './question-practice';
 import { StudyCrowd, StudyHeroTexture, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
 import { StudyWorkflow } from './design/experiences';
 import './study.css';
@@ -96,7 +97,7 @@ function Worksheet({text,questions}: {text:string;questions:StudyQuestion[]}) {
   </div>;
 }
 
-export function StudyStudio({ progress, section }: {progress: Progress; section?:string}) {
+export function StudyStudio({ progress, section, visible }: {progress: Progress; section?:string; visible:boolean}) {
   const history = useStudyWorkspace<StudySession>('sessions','estudyng.sessions.v1');
   const workspace = useStudyWorkspace<StudyProject>('projects','estudyng.projects.v1');
   const [selectedProject, setProjectId] = useStored<string|null>('estudyng.project.active',null);
@@ -278,12 +279,13 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
     }
   }
 
-  function answer(messageIndex: number, questionIndex: number, optionIndex: number) {
+  function answer(messageIndex: number, questionIndex: number, optionIndex: number, duration:number) {
     if (!session) return;
     history.save({
       ...session,
       messages: session.messages.map((message, index) => index !== messageIndex || message.answers?.[questionIndex] !== undefined
-        ? message : { ...message, answers: { ...message.answers, [questionIndex]: optionIndex } })
+        ? message : { ...message, answers: { ...message.answers, [questionIndex]: optionIndex },
+          answerTimes:{...message.answerTimes,[questionIndex]:duration} })
     });
   }
 
@@ -297,6 +299,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
         <div className="studio-hero-actions">
           <button className="studio-start" type="button" onClick={focusComposer}>Começar a estudar <ArrowDown size={17}/></button>
           <button className="studio-explore" type="button" onClick={()=>jumpToSection('projetos')}>Meus projetos <ArrowRight size={16}/></button>
+          <button className="studio-explore studio-play" type="button" onClick={()=>jumpToSection('minijogos')}><Gamepad2 size={16}/> Jogar e revisar</button>
         </div>
       </div>
       <div className="studio-hero-art" aria-hidden="true"/>
@@ -318,7 +321,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
         </div>
 
         <div ref={conversation} className="study-conversation" aria-live="polite" aria-busy={pending}>
-          {messages.map((message, messageIndex) => <article className={'study-message ' + message.role} key={messageIndex}>
+          {messages.map((message, messageIndex) => <article className={'study-message ' + message.role} key={`${session?.id}-${messageIndex}`}>
             <span className="study-speaker">{message.role === 'user' ? 'Você' : 'Estudyng'}</span>
             <p>{message.text}</p>
             {message.researchQuery && <span className="study-research-query"><Globe2 size={14}/> {message.researchQuery}</span>}
@@ -334,20 +337,10 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
             </div>}
             {message.presentation==='worksheet' && !!message.questions?.length
               ? <Worksheet text={message.text} questions={message.questions}/>
-              : message.questions?.map((question, questionIndex) => {
-              const selected = message.answers?.[questionIndex];
-              const answered = selected !== undefined;
-              return <fieldset className="study-question" key={questionIndex}>
-                <legend>{question.prompt}</legend>
-                {question.options.map((option, optionIndex) => <button type="button"
-                  key={optionIndex} disabled={answered || pending}
-                  className={answered && optionIndex === question.correct ? 'correct' : answered && optionIndex === selected ? 'incorrect' : ''}
-                  onClick={() => answer(messageIndex, questionIndex, optionIndex)}>
-                  <span>{String.fromCharCode(65 + optionIndex)}</span>{option}
-                </button>)}
-                {answered && <p className="study-feedback"><strong>{selected === question.correct ? 'Correto!' : 'Vale revisar.'}</strong> {question.feedback}</p>}
-              </fieldset>;
-            })}
+              : message.questions?.map((question, questionIndex) => <QuestionPractice key={questionIndex} question={question}
+                chosen={message.answers?.[questionIndex]} time={message.answerTimes?.[questionIndex]} watchVisibility
+                active={visible&&message.questions?.findIndex((_,index)=>message.answers?.[index]===undefined)===questionIndex} disabled={pending}
+                onAnswer={(option,duration)=>answer(messageIndex,questionIndex,option,duration)}/>)}
           </article>)}
         </div>
 
@@ -474,7 +467,7 @@ export function StudyStudio({ progress, section }: {progress: Progress; section?
         </section>
       </aside>
     </div>
-    <StudyGames tutorQuestions={tutorQuestions}/>
+    <StudyGames tutorQuestions={tutorQuestions} visible={visible}/>
     <StudyWorkflow disabled={pending||readingPdf} onTry={(step,example)=>{
       setMode((['chat','quiz','plan'] as const)[step]);
       setPrompt(example);

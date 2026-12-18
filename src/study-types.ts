@@ -10,6 +10,7 @@ export type StudyMessage = {
   text: string;
   questions?: StudyQuestion[];
   answers?: Record<number, number>;
+  answerTimes?: Record<number, number>;
   presentation?: 'worksheet';
   research?: StudyResearch;
   researchQuery?: string;

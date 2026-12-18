@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { Brain, Gamepad2, Layers3, RotateCcw, Trophy } from 'lucide-react';
+import { Binary, Brain, CircleDot, Crown, Gamepad2, Grid3X3, Layers3, Map, RotateCcw, Trophy } from 'lucide-react';
 import { generalLibrary } from '../server/general-library.mjs';
 import type { StudyQuestion } from './study-types';
 import { designImage } from './design/design-assets';
+import { useHeroPointer } from './design/study-motion';
+import { Checkers, CodeGame, SnakeGame, TicTacToe } from './arcade-games';
+import { elapsedLabel, QuestionPractice } from './question-practice';
 
 const pairs = [
   ['Matemática', 'Área de um retângulo', 'Base × altura'],
@@ -24,25 +27,29 @@ const libraryQuestions: StudyQuestion[] = generalLibrary.flatMap(topic =>
   topic.questions.map(([prompt, options, correct, feedback]): StudyQuestion => ({prompt, options, correct, feedback}))
 );
 
-function QuizGame({ tutorQuestions }: { tutorQuestions: StudyQuestion[] }) {
+function QuizGame({ tutorQuestions, active }: { tutorQuestions: StudyQuestion[]; active:boolean }) {
   const [round, setRound] = useState<StudyQuestion[]>([]);
   const [position, setPosition] = useState(0);
-  const [selected, setSelected] = useState<number>();
-  const [hits, setHits] = useState(0);
+  const [answers,setAnswers] = useState<{option:number;duration:number}[]>([]);
+  const [roundId,setRoundId] = useState(0);
   const question = round[position];
+  const answer = answers[position];
+  const hits = answers.filter((item,index)=>item.option===round[index].correct).length;
   const done = round.length > 0 && !question;
 
   function start(questions: StudyQuestion[]) {
-    setRound(shuffle(questions).slice(0,5));
+    setRound(shuffle(questions.filter(item=>item.options.length>1 && item.correct>=0 && item.correct<item.options.length)).slice(0,5));
     setPosition(0);
-    setHits(0);
-    setSelected(undefined);
+    setAnswers([]);
+    setRoundId(id=>id+1);
   }
 
   return <div className="game-panel" id="quiz-game" role="region" aria-labelledby="quiz-game-tab">
     {!question ? <>
       <h3>{done ? 'Rodada concluída' : 'Desafio de conhecimentos'}</h3>
       <p>{done ? `Você acertou ${hits} de ${round.length} questões.` : 'Teste seus conhecimentos em uma rodada curta com perguntas de várias matérias.'}</p>
+      {done && <ol className="quiz-times" aria-label="Tempos da rodada">{answers.map((item,index)=><li key={index}>
+        <b>{elapsedLabel(item.duration)}</b><span>{round[index].prompt}</span></li>)}</ol>}
       <div className="inline wrap">
         <button type="button" className="btn primary" onClick={() => start(libraryQuestions)}>
           {done ? 'Jogar outra rodada' : 'Iniciar rodada'}
@@ -51,21 +58,11 @@ function QuizGame({ tutorQuestions }: { tutorQuestions: StudyQuestion[] }) {
       </div>
     </> : <>
       <p className="game-meta">Questão {position+1} de {round.length} · {hits} {hits===1?'acerto':'acertos'}</p>
-      <fieldset className="study-question">
-        <legend>{question.prompt}</legend>
-        {question.options.map((option,index) => <button key={index} type="button" disabled={selected !== undefined}
-          className={selected === undefined ? '' : index === question.correct ? 'correct' : index === selected ? 'incorrect' : ''}
-          onClick={() => {
-            setSelected(index);
-            if (index === question.correct) setHits(current => current+1);
-          }}>{option}</button>)}
-      </fieldset>
-      {selected !== undefined && <>
-        <p role="status"><strong>{selected === question.correct ? 'Correto!' : 'Resposta correta: ' + question.options[question.correct] + '.'}</strong> {question.feedback}</p>
-        <button type="button" className="btn primary" onClick={() => {setPosition(current=>current+1);setSelected(undefined);}}>
+      <QuestionPractice key={`${roundId}-${position}`} question={question} chosen={answer?.option} time={answer?.duration}
+        active={active} watchVisibility onAnswer={(option,duration)=>setAnswers(previous=>previous[position]?previous:[...previous,{option,duration}])}/>
+      {answer && <button type="button" className="btn primary" onClick={() => setPosition(current=>current+1)}>
           {position+1 === round.length ? 'Ver resultado' : 'Próxima questão'}
-        </button>
-      </>}
+        </button>}
     </>}
   </div>;
 }
@@ -115,18 +112,38 @@ function MemoryGame() {
   </div>;
 }
 
-export function StudyGames({ tutorQuestions }: { tutorQuestions: StudyQuestion[] }) {
-  const [game, setGame] = useState<'quiz'|'memory'>('quiz');
+const games = [
+  {id:'quiz', label:'Desafio', icon:Trophy, artwork:'console.webp'},
+  {id:'memory', label:'Memória', icon:Brain, artwork:'glove.webp'},
+  {id:'tic', label:'Jogo da velha', icon:Grid3X3, artwork:'gadget-04.webp'},
+  {id:'checkers', label:'Damas', icon:Crown, artwork:'gadget-06.webp'},
+  {id:'snake', label:'Cobrinha', icon:CircleDot, artwork:'gadget-02.webp'},
+  {id:'code', label:'Código secreto', icon:Binary, artwork:'reel.webp'},
+  {id:'expedition', label:'Expedição', icon:Map, artwork:'head.webp'}
+] as const;
+
+export function StudyGames({ tutorQuestions, visible }: { tutorQuestions: StudyQuestion[];visible:boolean }) {
+  const [game, setGame] = useState<typeof games[number]>(games[0]);
+  const stage=useHeroPointer<HTMLDivElement>();
   return <section id="minijogos" className="study-games" tabIndex={-1} aria-labelledby="games-title" data-study-reveal>
-    <div className="study-games-heading">
-      <span className="studio-icon tutor-icon"><Gamepad2 size={21}/></span><h2 id="games-title">Minijogos</h2>
-      <img src={designImage(game==='quiz'?'console.webp':'glove.webp')} key={game} width="180" height="112" loading="lazy" alt=""/>
+    <div className="study-games-heading arcade-stage" ref={stage} data-hero-motion>
+      <div className="arcade-stage-copy"><span className="studio-icon tutor-icon"><Gamepad2 size={21}/></span><h2 id="games-title">Minijogos</h2>
+        <p>{game.label}</p></div>
+      <img src={designImage(game.artwork)} key={game.id} width="230" height="152" loading="lazy" alt=""/>
     </div>
-    <div className="study-modes" role="group" aria-label="Escolher minijogo">
-      <button id="quiz-game-tab" type="button" aria-controls="quiz-game" aria-pressed={game==='quiz'} onClick={()=>setGame('quiz')}><Trophy size={16}/> Desafio</button>
-      <button id="memory-game-tab" type="button" aria-controls="memory-game" aria-pressed={game==='memory'} onClick={()=>setGame('memory')}><Brain size={16}/> Jogo da memória</button>
+    <div className="arcade-menu" role="group" aria-label="Escolher minijogo">
+      {games.map(item=><button key={item.id} id={item.id+'-game-tab'} type="button" aria-controls={item.id+'-game'}
+        aria-pressed={game.id===item.id} onClick={()=>setGame(item)}><item.icon size={18}/><span>{item.label}</span></button>)}
     </div>
-    <div hidden={game!=='quiz'}><QuizGame tutorQuestions={tutorQuestions}/></div>
-    <div hidden={game!=='memory'}><MemoryGame/></div>
+    <div hidden={game.id!=='quiz'}><QuizGame tutorQuestions={tutorQuestions} active={visible&&game.id==='quiz'}/></div>
+    <div hidden={game.id!=='memory'}><MemoryGame/></div>
+    <div hidden={game.id!=='tic'}><TicTacToe/></div>
+    <div hidden={game.id!=='checkers'}><Checkers/></div>
+    <div hidden={game.id!=='snake'}><SnakeGame active={visible&&game.id==='snake'}/></div>
+    <div hidden={game.id!=='code'}><CodeGame/></div>
+    <div hidden={game.id!=='expedition'} id="expedition-game" role="region" aria-labelledby="expedition-game-tab"><div className="game-panel arcade-upcoming">
+      <h3>Expedição do Conhecimento</h3>
+      <p>Em planejamento. Uma aventura por capítulos com enigmas de diferentes matérias, missões de revisão e progresso salvo na conta.</p>
+    </div></div>
   </section>;
 }

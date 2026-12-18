@@ -536,7 +536,7 @@ function App({ account, logout }: {account?: Account; logout?: () => Promise<voi
       <div className="route-view" ref={viewRef}>
       {storage&&<div className="notice" role="alert">O navegador não conseguiu gravar todos os dados locais. As alterações recentes podem ser perdidas ao fechar a página.</div>}
       {error&&page!=='dashboard'&&<div className="notice error-text" role="alert">{error} <button className="btn tiny" onClick={load}>Tentar novamente</button></div>}
-      <div hidden={activePage!=='dashboard'}><StudyStudio progress={progress} section={activePage==='dashboard'?id:undefined}/></div>
+      <div hidden={activePage!=='dashboard'}><StudyStudio progress={progress} visible={activePage==='dashboard'} section={activePage==='dashboard'?id:undefined}/></div>
       <div key={scene?.id??activePage} hidden={activePage==='dashboard'}>
       {activePage==='simulados'?<ExamPage exercises={catalog} theme={theme} progress={progress} setProgress={setProgress} DiagramView={UmlDiagram} record={record}/>:<>
         {page==='java'&&<Dashboard progress={progress} exercises={catalog}/>}

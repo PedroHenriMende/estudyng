@@ -102,8 +102,8 @@ export function StudyHeroTexture() {
   </>;
 }
 
-export function useHeroPointer() {
-  const ref=useRef<HTMLElement>(null);
+export function useHeroPointer<T extends HTMLElement = HTMLElement>() {
+  const ref=useRef<T>(null);
   useEffect(()=>{
     const hero=ref.current;
     if (!hero) return;
