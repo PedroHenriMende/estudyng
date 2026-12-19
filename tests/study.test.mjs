@@ -39,6 +39,15 @@ test('biblioteca local oferece correção, plano e continuidade do tema', async 
         ]
     });
     assert.match((await planResponse.json()).text, /20 minutos.*herança/);
+    const track=await fetch(url+'/material',{
+        method:'POST',headers:{'content-type':'application/json',cookie},
+        body:JSON.stringify({kind:'trail',topic:'Fotossíntese'})
+    });
+    assert.equal(track.status,200);
+    const draft=await track.json();
+    assert.equal(draft.source,'library');
+    assert.equal(draft.sections.length,3);
+    assert.match(draft.sections[0].body,/fotossíntese/i);
     assert.equal((await send(request('quiz', ' '))).status, 400);
     assert.equal((await send(request('unknown', 'Java'))).status, 400);
 });

@@ -125,6 +125,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const [pending, setPending] = useState(false);
   const [planning,setPlanning]=useState(false);
   const [planError,setPlanError]=useState('');
+  const [planNotice,setPlanNotice]=useState('');
   const [error, setError] = useState('');
   const busy = useRef(false);
   const pdfRead = useRef<AbortController>(null);
@@ -234,9 +235,9 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
 
   async function generateTrail(item:StudyProject,openAfter=false) {
     if (planning||localEdition) return;
-    setPlanning(true);setPlanError('');
+    setPlanning(true);setPlanError('');setPlanNotice('');
     try {
-      const result=await api<{sections:{title:string;body:string}[]}>('study/material',{
+      const result=await api<{source?:'library';sections:{title:string;body:string}[]}>('study/material',{
         kind:'trail',topic:[item.title,item.goal].filter(Boolean).join(' — ').slice(0,350),
         reference:item.steps.length?'Etapas existentes; sugira próximas etapas sem repetir: '+item.steps.map(step=>step.title).join('; '):undefined
       });
@@ -248,6 +249,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
       });
       if(!additions.length)throw new Error('A IA repetiu as etapas existentes. Ajuste o objetivo e tente novamente.');
       workspace.save({...item,steps:[...item.steps,...additions].slice(0,30)});
+      if(result.source==='library')setPlanNotice(t('Trilha básica criada com a biblioteca local.','Basic track created from the local library.'));
       if(openAfter)location.hash='#/dashboard/projetos/'+item.id;
     } catch(reason) {setPlanError(reason instanceof Error?reason.message:'Não foi possível gerar a trilha.');}
     finally {setPlanning(false);}
@@ -482,6 +484,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
           }}/>
         {planning&&<p role="status" className="study-note">Gerando etapas da trilha…</p>}
         {planError&&<p role="alert" className="study-note study-error">{planError}</p>}
+        {planNotice&&<p role="status" className="study-note">{planNotice}</p>}
         {workspace.error && <p className="study-note study-error" role="alert">{workspace.error} <button className="btn tiny" type="button" onClick={workspace.retry}>Tentar novamente</button></p>}
         {workspace.syncing && <p className="study-note study-loading-line" role="status"><StudyLoader variant="dots"/> Salvando projeto…</p>}
         <section className="studio-sessions studio-subjects" id="materias" tabIndex={-1} aria-labelledby="subjects-title" data-study-reveal>

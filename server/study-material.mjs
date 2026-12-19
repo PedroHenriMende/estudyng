@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { studyReply } from './study.mjs';
+import { localReply, studyReply } from './study.mjs';
 
 const formats={slides:'uma apresentação para aula com introdução, exemplos e revisão', guide:'um guia de estudo com explicações, exemplos e revisão', video:'um roteiro de vídeo curto com cenas, legendas sugeridas e narração',trail:'uma trilha de estudo em etapas progressivas com tarefas práticas e uma etapa final de revisão'};
 
@@ -38,7 +38,16 @@ export async function generateMaterial({kind,topic,reference,stage,quantity,styl
         ? `${objective} Tema e objetivos: ${topic}. Crie uma ${kind==='exam'?'prova':'atividade'} exigente. Use situações novas e combine raciocínio, aplicação e interpretação. Para alternativas, use distratores baseados em erros verossímeis, extensão e estrutura similares, uma única resposta defensável e gabarito comentado. Resolva cada questão e confira todas as alternativas antes de devolver. Quando houver frações, simplifique-as para descartar alternativas de mesmo valor. Evite pistas de comprimento, opções absurdas e «todas as anteriores». Nas discursivas, peça justificativa e inclua critérios de correção.`
         : `Crie ${formats[kind]} sobre: ${topic}. Devolva apenas JSON com {"title":"título curto","sections":[{"title":"título","body":"texto"}]}. Use de 4 a 7 seções. ${kind==='video'?'Cada seção representa uma cena. Em body, inclua o que aparece em tela e a fala.':''} Se houver material fornecido, indique os trechos ou páginas que sustentam as afirmações e sinalize lacunas.`;
     const ai=await studyReply({mode:assessment?'worksheet':'chat',messages:[{role:'user',content:prompt}],context},signal);
-    if(ai.source==='library')throw new Error('É necessário conectar a IA para gerar este material.');
+    if(ai.source==='library') {
+        if(kind!=='trail')throw new Error('É necessário conectar a IA para gerar este material.');
+        const summary=localReply('explain',[{role:'user',content:topic}]);
+        const match=summary.questions.length>0;
+        return {id:randomUUID(),title:topic.trim().slice(0,100),kind,source:'library',sections:[
+            {title:'Entenda os conceitos',body:match?summary.text:`Escolha uma fonte confiável sobre ${topic} e escreva uma explicação de três frases com suas próprias palavras.`},
+            {title:'Pratique com um exemplo',body:match?summary.questions[0].prompt:`Resolva um exercício sobre ${topic} e anote por que escolheu cada passo.`},
+            {title:'Revise e confira seu objetivo',body:`Sem consultar suas anotações, explique ${topic} com um exemplo novo. Marque o ponto a que precisa voltar.`}
+        ]};
+    }
     if(assessment) {
         const count=[3,5,8,10].includes(quantity)?quantity:5;
         const eligible=question=>uniqueOptions(question)&&(kind!=='game'||(question.correct>=0&&question.correct<question.options.length&&question.options.length>=2));
