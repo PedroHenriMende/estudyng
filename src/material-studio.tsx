@@ -6,8 +6,9 @@ import type { StudyQuestion } from './study-types';
 import type { StudyPdf } from './study-pdf';
 import { useStudyWorkspace } from './study-workspace';
 import { SlideEditor, SlideFrame } from './slide-editor';
-import type { Slide } from './slide-editor';
+import type { Slide, Slides } from './slide-editor';
 import { useAppearance } from './appearance';
+import { Classroom } from './classroom';
 
 const formats={slides:'Apresentação',guide:'Guia de estudo',video:'Roteiro de vídeo',quiz:'Questionário',exam:'Prova',game:'Jogo para a turma'} as const;
 type Kind=keyof typeof formats;
@@ -76,7 +77,7 @@ async function renderVideo(material:Material,signal:AbortSignal) {
   } finally {stream.getTracks().forEach(track=>track.stop());}
 }
 
-export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:string)=>void}) {
+export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck}:{teacher:boolean;onAsk?:(topic:string)=>void;classroom?:boolean;classroomDeck?:string}) {
   const {t}=useAppearance();
   const workspace=useStudyWorkspace<Material>('materials','estudyng.materials.v1');
   const [kind,setKind]=useState<Kind>(teacher?'exam':'slides');
@@ -109,9 +110,12 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
       workspace.save(material);setActive(material.id);setSlide(0);setAnswers(false);
     });
   }
+  if(teacher&&classroom)return <Classroom key={classroomDeck} decks={workspace.items.filter((item):item is Slides=>item.kind==='slides'&&item.sections.length>0)}
+    requested={classroomDeck} ready={workspace.ready} error={workspace.error} retry={workspace.retry}/>;
   return <div className="material-studio">
-    <header className="space-heading"><span className="space-mark">{teacher?<BookOpen/>:<Presentation/>}</span><h1>{teacher?'Estúdio do professor':'Materiais de estudo'}</h1>
-      <p>{teacher?'Crie avaliações exigentes e prepare aulas a partir do conteúdo da turma.':'Transforme um tópico ou uma apostila em apresentação, guia ou roteiro.'}</p></header>
+    <header className="space-heading"><span className="space-mark">{teacher?<BookOpen/>:<Presentation/>}</span>
+      {teacher?<h2>Materiais da aula</h2>:<h1>Materiais de estudo</h1>}
+      <p>{teacher?'Crie avaliações e organize os materiais da turma.':'Transforme um tópico ou uma apostila em apresentação, guia ou roteiro.'}</p></header>
     {workspace.ready&&<button className="btn" onClick={()=>setEditing('new')}>{t('Criar apresentação manualmente','Create a presentation manually')}</button>}
     {editing&&<SlideEditor key={editing} initial={current?.kind==='slides'&&editing===current.id?{...current,kind:'slides'}:undefined}
       onClose={()=>setEditing(undefined)} onSave={material=>{workspace.save(material);setActive(material.id);setSlide(0);setEditing(undefined);}}/>}
@@ -153,6 +157,7 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
               <button className="btn" onClick={()=>setAnswers(value=>!value)}>{answers?'Ocultar gabarito':'Ver gabarito e critérios'}</button></>}
             <div className="inline wrap"><button className="btn" onClick={()=>download(current,false)}><Download size={16}/> Baixar material</button>
               {current.kind==='slides'&&<button className="btn" onClick={()=>setEditing(current.id)}>{t('Editar slides','Edit slides')}</button>}
+              {teacher&&current.kind==='slides'&&<a className="btn" href={'#/professor/sala?apresentacao='+encodeURIComponent(current.id)}><Presentation size={16}/> {t('Simular na sala 3D','Rehearse in the 3D classroom')}</a>}
               {teacher&&current.kind==='game'&&<button className="btn primary" disabled={busy||workspace.syncing||Boolean(workspace.error)} onClick={()=>void run(async signal=>{
                 const {code}=await api<{code:string}>('class-game/share',{itemId:current.id},signal);
                 setShared({id:current.id,url:location.origin+'/#/turma/'+code});

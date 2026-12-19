@@ -242,9 +242,9 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 let target;
                 if (user?.role==='manager') target='/gerente/painel';
                 else if (managerPage) target=user?'/dashboard':'/gerente/entrar';
-                else if (user?.teacherMode) target='/professor';
+                else if (user?.teacherMode) target=path.replace(/\/$/,'')==='/professor/sala'?'/professor/sala':'/professor';
                 else if (user && /^\/professor(?:\/|$)/.test(path)) target='/dashboard';
-                else target=user || ['/cadastro','/professor/entrar'].includes(path)?path.replace(/\/$/,''):path==='/professor'?'/professor/entrar':'/entrar';
+                else target=user || ['/cadastro','/professor/entrar'].includes(path)?path.replace(/\/$/,''):/^\/professor(?:\/|$)/.test(path)?'/professor/entrar':'/entrar';
                 return res.writeHead(302,{Location:'/#'+target,'Cache-Control':'no-store'}).end();
             }
             const decoded=decodeURIComponent(path);

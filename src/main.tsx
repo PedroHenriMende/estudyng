@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Boxes, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, CircleCheck, ClipboardList, Clock3, Code2, FileCode2, FileText, FlaskConical, Gamepad2, GraduationCap, LayoutDashboard, Moon, Network, NotebookPen, Play, Presentation, Search, Sparkles, Sun, Target, Terminal, TriangleAlert, Workflow } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Boxes, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, CircleCheck, ClipboardList, Clock3, Code2, FileCode2, FileText, FlaskConical, Gamepad2, GraduationCap, LayoutDashboard, Network, NotebookPen, Play, Presentation, Search, Sparkles, Target, Terminal, TriangleAlert, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
@@ -17,8 +17,9 @@ import { ClassGame } from './class-game';
 import { PublicInfo } from './public-info';
 import { StudyRobot } from './study-companion';
 import { ProgressDashboard } from './progress-dashboard';
-import { AppearanceMenu, AppearanceProvider, useAppearance } from './appearance';
+import { AppearanceMenu, AppearanceProvider, ThemeToggle, useAppearance } from './appearance';
 import { AccountMenu, SessionGate } from './auth';
+import { TeacherStudio } from './teacher-studio';
 import { ExperienceIndex, ExperienceScene, ProPage, experiences } from './design/experiences';
 import './design/site-motion.css';
 import './design/study-spaces.css';
@@ -358,9 +359,8 @@ function Plan({progress,exercises}:{progress:Progress;exercises:Exercise[]}) {
 }
 
 function App({ account, logout, onProfile }: {account?: Account; logout?: () => Promise<void>;onProfile?:(account:Account)=>void}) {
-  const {t}=useAppearance();
+  const {t,theme}=useAppearance();
   const [path,setPath]=useState(route);
-  const [theme,setTheme]=useStored<'dark'|'light'>('theme','light');
   const [progress,setProgress]=useStored('progress.v1',initial);
   const [catalog,setCatalog]=useState<Exercise[]>([]);
   const [error,setError]=useState('');
@@ -420,7 +420,6 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
     document.addEventListener('pointerdown',closeOutside);
     return ()=>document.removeEventListener('pointerdown',closeOutside);
   },[openGroup]);
-  useEffect(()=>{document.documentElement.dataset.theme=theme;},[theme]);
   useEffect(()=>{document.title=(routeNames[activePage]||'Início')+' · Estudyng';},[activePage]);
   function moveGlass(item:Element|null|undefined) {
     const nav=navRef.current;
@@ -505,7 +504,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
         <div className="top-actions">
           <AppearanceMenu/>
           {localEdition&&<span className="live-label">Modo local</span>}
-          <button className="icon-btn theme-toggle" aria-label={theme==='dark'?'Ativar tema claro':'Ativar tema escuro'} title={theme==='dark'?'Tema claro':'Tema escuro'} onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>
+          <ThemeToggle/>
           {account&&logout&&onProfile&&<AccountMenu account={account} logout={logout} onProfile={onProfile}/>}
         </div>
       </div>
@@ -544,7 +543,6 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
 }
 
 function Root() {
-  const {t}=useAppearance();
   const gameCode=()=>location.hash.match(/^#\/turma\/([\w-]{16})$/)?.[1];
   const info=location.pathname.replace(/^\/|\/$/g,'');
   const [code,setCode]=useState(gameCode);
@@ -556,13 +554,7 @@ function Root() {
   if (!localEdition&&(info==='sobre'||info==='privacidade'||info==='termos')) return <PublicInfo page={info}/>;
   if (code&&!localEdition) return <ClassGame key={code} code={code}/>;
   return <SessionGate>{(account,logout,onProfile)=>account?.teacherMode&&logout&&onProfile
-    ? <div className="shell teacher-area">
-      <header className="topbar"><div className="topbar-inner">
-        <a className="brand" href="#/professor"><span className="brand-icon"><GraduationCap size={20}/></span><b>estudyng<span>.</span></b></a>
-        <div className="top-actions"><AppearanceMenu/><AccountMenu account={account} logout={logout} onProfile={onProfile}/></div>
-      </div></header>
-      <main className="content"><section className="teacher-corridor" aria-label={t('Estúdio do professor','Teacher studio')}><div aria-hidden="true"><i/><i/><i/><i/></div><h1>{t('Estúdio do professor','Teacher studio')}</h1><a className="btn" href="#/professor" onClick={event=>{event.preventDefault();document.getElementById('materiais-professor')?.scrollIntoView({block:'start'});}}>{t('Criar aula','Create a lesson')}</a></section><div id="materiais-professor"><MaterialStudio teacher/></div></main>
-    </div>
+    ? <TeacherStudio account={account} logout={logout} onProfile={onProfile}/>
     : <App account={account} logout={logout} onProfile={onProfile}/>}</SessionGate>;
 }
 

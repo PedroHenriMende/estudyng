@@ -80,6 +80,10 @@ test('link de acesso é único e a conta de professor tem permissões próprias'
         const {user}=await selected.json();
         assert.equal(user.role,'student');assert.equal(user.teacherMode,true);
         const headers={cookie:selected.headers.get('set-cookie').split(';')[0]};
+        for(const [session,expected] of [[{},'/#/professor/entrar'],[{cookie},'/#/dashboard'],[headers,'/#/professor/sala']]) {
+            const response=await fetch(base+'/professor/sala',{headers:session,redirect:'manual'});
+            assert.equal(response.headers.get('location'),expected);
+        }
         assert.equal((await fetch(base+'/api/manager/audit',{headers:{cookie}})).status,403);
         assert.equal((await (await fetch(base+'/api/auth/session',{headers:{cookie}})).json()).user.teacherMode,undefined);
         assert.equal((await (await fetch(base+'/api/auth/session',{headers})).json()).user.teacherMode,true);
@@ -453,7 +457,7 @@ test('somente gerente consulta perfis e somente aluno usa os recursos de estudo'
         assert.equal((await fetch(base+'/api/run',{method:'POST',headers:{cookie,'content-type':'application/json'},body:'{}'})).status,403);
         assert.equal((await fetch(base+'/ide',{headers:{cookie},redirect:'manual'})).headers.get('location'),'/#/gerente/painel');
         const report=await (await fetch(base+'/api/manager/dashboard',{headers:{cookie}})).json();
-        assert.deepEqual(report.totals,{totalAccounts:2,students:1,onlineAccounts:2,activeSessions:2});
+        assert.deepEqual(report.totals,{totalAccounts:2,students:1,teachers:0,onlineAccounts:2,activeSessions:2});
         assert.deepEqual(report.accounts.map(row=>row.role).sort(),['manager','student']);
         assert.ok(report.accounts.every(row=>row.online && row.sessions===1));
         assert.doesNotMatch(JSON.stringify(report),/password_hash|password_salt|token_hash/);

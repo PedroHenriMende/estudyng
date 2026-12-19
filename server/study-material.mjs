@@ -38,27 +38,45 @@ function balanceOptions(question) {
     return {...question,options:options.map(item=>item.value),correct:options.findIndex(item=>item.index===question.correct)};
 }
 
-function deckFromArtifact(data,kind,count,topic) {
+function memoryFromArtifact(data,count,topic) {
     if(!Array.isArray(data?.rows)||data.rows.length!==count)return null;
     const seen=new Set();
     const rows=[];
     for(const row of data.rows) {
-        if(kind==='memory') {
-            const values=[content(row?.term,240),content(row?.definition,240)];
-            const keys=values.map(searchKey);
-            if(values.some(value=>!value)||keys[0]===keys[1]||keys.some(key=>seen.has(key)))return null;
-            keys.forEach(key=>seen.add(key));
-            rows.push({values,correct:0});
-        } else {
-            const prompt=content(row?.prompt,240), feedback=content(row?.feedback,600);
-            const options=[row?.answer,row?.distractorA,row?.distractorB,row?.distractorC].map(option=>content(option,240));
-            if(!prompt||!feedback||seen.has(searchKey(prompt))||options.some(option=>!option)||!uniqueOptions({options}))return null;
-            seen.add(searchKey(prompt));
-            const balanced=balanceOptions({options,correct:0});
-            rows.push({values:[prompt,...balanced.options],correct:balanced.correct,feedback});
+        const values=[content(row?.term,240),content(row?.definition,240)];
+        const keys=values.map(searchKey);
+        if(values.some(value=>!value)||keys[0]===keys[1]||keys.some(key=>seen.has(key)))return null;
+        keys.forEach(key=>seen.add(key));
+        rows.push({values,correct:0});
+    }
+    return {id:randomUUID(),title:content(data.title,100)||content(topic,100),kind:'memory',rows};
+}
+
+async function quizDeck(topic,count,context,signal) {
+    const rows=new Map();
+    const prompt=`Somente questões objetivas. Tema e objetivos: ${topic.trim()}. Faça perguntas variadas de compreensão e aplicação. Cada pergunta deve ter quatro alternativas plausíveis, uma única correta e gabarito comentado. Resolva cada questão e descarte alternativas de mesmo valor, inclusive frações equivalentes. Use enunciados e alternativas de até 240 caracteres.`;
+    for(const attempt of [0,1]) {
+        const task=attempt?prompt+' Trabalhe aspectos diferentes. Evite repetir: '+[...rows.values()].map(row=>row.values[0]).join(' | ').slice(0,400):prompt;
+        const reply=await studyReply({mode:'worksheet',messages:[{role:'user',content:task}],
+            context:{...context,quantity:count===4?5:count===6?8:10}},signal,{allowPartialWorksheet:true});
+        if(reply.source==='library')throw Object.assign(new Error('É necessário conectar a IA para gerar este material.'),{code:'AI_REQUIRED'});
+        for(const question of reply.questions) {
+            const questionText=content(question.prompt,240),key=searchKey(questionText);
+            if(!questionText||rows.has(key)||question.correct<0)continue;
+            const answer=content(question.options[question.correct],240);
+            if(!answer)continue;
+            const options=new Map([[optionKey(answer),answer]]);
+            for(const option of question.options) {
+                const value=content(option,240),normalized=optionKey(value);
+                if(value&&!options.has(normalized)&&options.size<4)options.set(normalized,value);
+            }
+            if(options.size!==4)continue;
+            const balanced=balanceOptions({options:[...options.values()],correct:0});
+            rows.set(key,{values:[questionText,...balanced.options],correct:balanced.correct,feedback:content(question.feedback,600)});
+            if(rows.size===count)return {id:randomUUID(),title:content(topic,100),kind:'quiz',rows:[...rows.values()]};
         }
     }
-    return {id:randomUUID(),title:content(data.title,100)||content(topic,100),kind,rows};
+    throw Object.assign(new Error('A IA não completou o quiz com alternativas distintas. Tente ajustar o tema ou gerar menos questões.'),{code:'ARTIFACT_FORMAT'});
 }
 
 function sectionsFromArtifact(data,kind,count,topic,pages) {
@@ -94,15 +112,12 @@ export async function generateMaterial({kind,topic,reference,stage,quantity,styl
     const context={reference,document,stage,quantity,level:assessment?'avançado':'intermediário'};
     if(deckKind) {
         const count=[4,6,8].includes(quantity)?quantity:6;
-        const memory=deckKind==='memory';
-        const row=memory?object({term:field,definition:field}):
-            object({prompt:field,answer:field,distractorA:field,distractorB:field,distractorC:field,feedback:field});
+        if(deckKind==='quiz')return quizDeck(topic,count,context,signal);
         return studyArtifact({
-            name:'estudyng_'+deckKind,schema:object({title:field,rows:list(row)}),tokens:3400,context,
-            instructions:memory?'Faça pares inequívocos de conceito e definição, evento e consequência ou símbolo e significado, adequados ao tema. Use termos curtos e definições específicas. Não repita textos nem entregue a resposta dentro da definição.':
-                'Crie perguntas que exijam compreensão e aplicação. Resolva cada pergunta. Em answer escreva só a resposta correta. Nos três distractors, escreva três respostas incorretas plausíveis, distintas entre si e da correta, inclusive em valor numérico. Use feedback para explicar o raciocínio, sem citar letras. Cada alternativa e enunciado deve caber em 240 caracteres.',
-            prompt:`Gere exatamente ${count} ${memory?'pares':'perguntas'}. Tema: ${JSON.stringify(topic.trim())}`,
-            validate:data=>deckFromArtifact(data,deckKind,count,topic)
+            name:'estudyng_memory',schema:object({title:field,rows:list(object({term:field,definition:field}))}),tokens:3400,context,
+            instructions:'Faça pares inequívocos de conceito e definição, evento e consequência ou símbolo e significado, adequados ao tema. Use termos curtos e definições específicas. Não repita textos nem entregue a resposta dentro da definição.',
+            prompt:`Gere exatamente ${count} pares. Tema: ${JSON.stringify(topic.trim())}`,
+            validate:data=>memoryFromArtifact(data,count,topic)
         },signal);
     }
     if(!assessment&&kind!=='trail') {

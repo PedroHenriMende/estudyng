@@ -22,6 +22,7 @@ const managerLogin = '#/gerente/entrar';
 const managerHome = '#/gerente/painel';
 const teacherLogin = '#/professor/entrar';
 const teacherHome = '#/professor';
+const isTeacherArea=(hash:string)=>hash===teacherHome||hash.split('?')[0]===teacherHome+'/sala';
 const isTeacherLogin=(hash:string)=>hash.split('?')[0]===teacherLogin;
 const isTeacherEntry=(hash:string)=>isTeacherLogin(hash)||new URLSearchParams(hash.split('?')[1]).get('perfil')==='professor';
 const recoveryPath = '#/recuperar-senha';
@@ -30,7 +31,7 @@ const isManagerPath = () => /^#\/gerente(?:\/|$)/.test(location.hash);
 const isSignup = (hash:string) => hash===studentSignup || hash.startsWith(studentSignup+'?');
 const isRecovery = (hash:string) => hash===recoveryPath || hash.startsWith(recoveryPath+'?');
 const isEmailAccess=(hash:string)=>hash===emailPath||hash.startsWith(emailPath+'?');
-const authPath = () => isManagerPath() ? managerLogin : isSignup(location.hash)||isRecovery(location.hash)||isEmailAccess(location.hash)||isTeacherLogin(location.hash)||location.hash.startsWith(studentLogin+'?') ? location.hash : location.hash===teacherHome ? teacherLogin : studentLogin;
+const authPath = () => isManagerPath() ? managerLogin : isSignup(location.hash)||isRecovery(location.hash)||isEmailAccess(location.hash)||isTeacherLogin(location.hash)||location.hash.startsWith(studentLogin+'?') ? location.hash : isTeacherArea(location.hash) ? teacherLogin : studentLogin;
 const privateHome = '#/dashboard';
 const sessionChangeKey = 'estudyng.session.changed';
 
@@ -69,8 +70,8 @@ export function SessionGate({ children }: {
       else if (session.user) {
         setEntry(studentLogin);
         if (session.user.role==='manager') replaceHash(managerHome);
-        else if (session.user.teacherMode) replaceHash(teacherHome);
-        else if (location.hash===teacherHome||isTeacherLogin(location.hash)) { replaceHash(privateHome);setEntry(studentLogin); }
+        else if (session.user.teacherMode) {if(!isTeacherArea(location.hash))replaceHash(teacherHome);}
+        else if (isTeacherArea(location.hash)||isTeacherLogin(location.hash)) { replaceHash(privateHome);setEntry(studentLogin); }
         else if (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin) replaceHash(privateHome);
       } else {
         const target = authPath();
@@ -99,8 +100,8 @@ export function SessionGate({ children }: {
       if (isRecovery(location.hash)||(!user&&(isEmailAccess(location.hash)||isTeacherLogin(location.hash)))) { setEntry(location.hash);return; }
       if (user) {
         if (user.role==='manager' && location.hash!==managerHome) replaceHash(managerHome);
-        else if (user.teacherMode && location.hash!==teacherHome) replaceHash(teacherHome);
-        else if (!user.teacherMode && (location.hash===teacherHome||isTeacherLogin(location.hash))) {location.hash=privateHome;setEntry(studentLogin);return;}
+        else if (user.teacherMode && !isTeacherArea(location.hash)) replaceHash(teacherHome);
+        else if (!user.teacherMode && (isTeacherArea(location.hash)||isTeacherLogin(location.hash))) {location.hash=privateHome;setEntry(studentLogin);return;}
         else if (user.role==='student' && (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin)) location.hash = privateHome;
         setEntry(studentLogin);
       } else {
@@ -150,7 +151,7 @@ export function SessionGate({ children }: {
   }, [user]);
 
   if (localEdition) return children();
-  const checkingRole=location.hash===managerHome?'manager':location.hash===teacherHome?'teacher':
+  const checkingRole=location.hash===managerHome?'manager':isTeacherArea(location.hash)?'teacher':
     location.hash.startsWith(privateHome)?'student':undefined;
   if(screen==='checking'&&checkingRole)return <RoleLoading role={checkingRole}/>;
   if (screen !== 'ready') return <main className={'auth-check'+(screen==='checking'?' auth-zip':'')} aria-busy={screen==='checking'}>

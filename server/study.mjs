@@ -324,7 +324,7 @@ export async function studyArtifact({name,schema,tokens,instructions,prompt,cont
     }
 }
 
-export async function studyReply({ mode, messages, context }, signal = new AbortController().signal) {
+export async function studyReply({ mode, messages, context }, signal = new AbortController().signal,{allowPartialWorksheet=false}={}) {
     if (!Object.hasOwn(modes, mode) || !Array.isArray(messages) || messages.length < 1 || messages.length > 10 ||
         messages.some(message => !message || !['user', 'assistant'].includes(message.role) ||
             typeof message.content !== 'string' || !message.content.trim() || message.content.length > 6000) ||
@@ -433,7 +433,7 @@ export async function studyReply({ mode, messages, context }, signal = new Abort
             return options.length >= 2 && options.length <= 5 && options.every(option => typeof option === 'string' && option.trim()) &&
                 Number.isInteger(correct) && correct >= 0 && correct < options.length;
         }).slice(0, worksheet ? quantity : 5);
-        if (worksheet && questions.length !== quantity) throw new Error('O provedor não devolveu a lista completa.');
+        if (worksheet && !allowPartialWorksheet && questions.length !== quantity) throw new Error('O provedor não devolveu a lista completa.');
         if (mode === 'quiz' && !questions.length) throw new Error('O provedor não devolveu questões válidas.');
         const visibleText = local && mode === 'quiz' ? 'Responda às questões e confira a correção ao final.'
             : local && worksheet ? 'Leia os enunciados e responda às questões.'

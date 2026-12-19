@@ -174,18 +174,21 @@ test('jogos de estudo descartam pares repetidos e preservam a resposta do quiz d
         {term:'Glicose',definition:'Açúcar produzido no processo.'},
         {term:'Cloroplasto',definition:'Organela em que ocorre o processo.'}
     ];
-    const quiz=[1,2,3,4].map(n=>({prompt:'Quanto vale a metade de '+n*2+'?',answer:String(n),
-        distractorA:String(n+7),distractorB:String(n+8),distractorC:String(n+9),feedback:'Divida por dois para achar a metade.'}));
-    let memoryAttempts=0;
+    const quiz=[1,2,3,4].map(n=>({prompt:'Quanto vale a metade de '+n*2+'?',options:[String(n),String(n+7),String(n+8),String(n+9)],
+        correct:0,feedback:'Divida por dois para achar a metade.'}));
+    const ambiguous={...quiz[3],options:['1/2','2/4','3/4','1/4']};
+    let memoryAttempts=0,quizAttempts=0;
     t.mock.method(globalThis,'fetch',async(_url,init)=>{
         const body=JSON.parse(init.body);
-        const rows=body.text.format.name==='estudyng_memory'
-            ?memoryAttempts++===0?[...memory.slice(0,3),memory[0]]:memory:quiz;
-        return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({title:'Jogo de revisão',rows})}]}]});
+        const data=body.text.format.name==='estudyng_memory'
+            ?{title:'Jogo de revisão',rows:memoryAttempts++===0?[...memory.slice(0,3),memory[0]]:memory}
+            :{text:'Quiz',questions:quizAttempts++===0?[...quiz.slice(0,3),ambiguous]:[quiz[3]]};
+        return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify(data)}]}]});
     });
     const matching=await generateMaterial({kind:'memory-deck',topic:'Fotossíntese',quantity:4},false);
     const questions=await generateMaterial({kind:'quiz-deck',topic:'Divisão por dois',quantity:4},false);
     assert.equal(memoryAttempts,2);
+    assert.equal(quizAttempts,2);
     assert.deepEqual(matching.rows.map(({values})=>values),memory.map(({term,definition})=>[term,definition]));
     assert.deepEqual(questions.rows.map(({values,correct})=>values[correct+1]),['1','2','3','4']);
     assert.equal(questions.rows[0].feedback,quiz[0].feedback);

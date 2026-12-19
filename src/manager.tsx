@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Activity, BookOpen, CircleDot, GraduationCap, History, LogOut, Pencil, RefreshCw, ShieldCheck, Trash2, UsersRound } from 'lucide-react';
+import { Activity, BookOpen, CircleDot, GraduationCap, History, LogOut, Pencil, Presentation, RefreshCw, ShieldCheck, Trash2, UsersRound } from 'lucide-react';
 import { api } from './state';
 import type { Account } from './auth';
 import { dateTime, ManagerAudit, ManagerHealth, ManagerPages, StudentActionDialog } from './manager-ops';
 import type { AccountAction } from './manager-ops';
 import './manager.css';
-import { AppearanceMenu } from './appearance';
+import { AppearanceMenu, ThemeToggle } from './appearance';
 
 type Profile = Omit<Account,'teacherEnabled'> & { teacherEnabled:boolean;createdAt: number; sessions: number; lastSeenAt: number | null; online: boolean };
 type Dashboard = {
-  totals: { totalAccounts: number; students: number; onlineAccounts: number; activeSessions: number };
+  totals: { totalAccounts: number; students: number; teachers: number; onlineAccounts: number; activeSessions: number };
   accounts: Profile[];
   page: number;
   pages: number;
@@ -19,6 +19,7 @@ type Dashboard = {
 const labels = [
   ['totalAccounts','Contas cadastradas',UsersRound],
   ['students','Alunos',GraduationCap],
+  ['teachers','Professores',Presentation],
   ['onlineAccounts','Perfis online',CircleDot],
   ['activeSessions','Sessões válidas',ShieldCheck]
 ] as const;
@@ -66,12 +67,12 @@ export function ManagerDashboard({accountMenu}:{accountMenu:ReactNode}) {
       <div className="topbar-inner manager-topbar">
         <a className="brand" href="#/gerente/painel"><span className="brand-icon"><BookOpen size={20}/></span><b>estudyng<span>.</span></b></a>
         <span className="manager-nav-label"><ShieldCheck size={16}/> Gerência</span>
-        <div className="top-actions"><AppearanceMenu/>{accountMenu}</div>
+        <div className="top-actions"><AppearanceMenu/><ThemeToggle/>{accountMenu}</div>
       </div>
     </header>
     <main className="content manager-content">
-      <div className="page-heading">
-        <div><h1>Painel da gerência</h1><p>Gerencie alunos, acompanhe ações e verifique as integrações do Estudyng.</p></div>
+      <div className="page-heading manager-heading">
+        <div><h1>Painel da gerência</h1><p>Gerencie as contas de estudo, acompanhe a auditoria e consulte a saúde do sistema.</p></div>
         {section==='accounts'&&<button type="button" className="btn" onClick={()=>{setBusy(true);setRevision(current=>current+1);}} disabled={busy}>
           <RefreshCw size={16} className={busy?'spin':undefined}/> Atualizar
         </button>}
@@ -87,7 +88,8 @@ export function ManagerDashboard({accountMenu}:{accountMenu:ReactNode}) {
       {data&&<>
         <div className="manager-stats">
           {labels.map(([key,label,Icon])=><section className="panel manager-stat" key={key}>
-            <span><Icon size={16}/>{label}</span><strong>{data.totals[key]}</strong>
+            <span><i><Icon size={19}/></i>{label}</span><strong>{data.totals[key]}</strong>
+            {key==='onlineAccounts'&&data.totals.totalAccounts>0&&<progress max={data.totals.totalAccounts} value={data.totals.onlineAccounts} aria-label="Contas online do total cadastrado"/>}
           </section>)}
         </div>
         <section className="panel manager-profiles">

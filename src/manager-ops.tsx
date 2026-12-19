@@ -15,7 +15,7 @@ export function ManagerPages({page,pages,busy,onPage}: {page:number;pages:number
 }
 
 export type AccountAction = 'edit' | 'revoke' | 'delete';
-const actionNames:Record<AccountAction,string>={edit:'Editar aluno',revoke:'Encerrar sessões',delete:'Excluir conta'};
+const actionNames:Record<AccountAction,string>={edit:'Editar conta',revoke:'Encerrar sessões',delete:'Excluir conta'};
 
 export function StudentActionDialog({account,action,onClose,onSaved}: {account:Pick<Account,'id'|'name'|'email'>;action:AccountAction;onClose:()=>void;onSaved:()=>void}) {
   const ref=useRef<HTMLDialogElement>(null);
@@ -44,7 +44,7 @@ export function StudentActionDialog({account,action,onClose,onSaved}: {account:P
     <form onSubmit={submit}>
       <fieldset disabled={busy}>
         {action==='edit'&&<label className="auth-field">Nome de exibição<input name="name" defaultValue={account.name} minLength={2} maxLength={80} required/></label>}
-        {action==='revoke'&&<p>O aluno precisará entrar novamente em todos os dispositivos.</p>}
+        {action==='revoke'&&<p>A pessoa precisará entrar novamente em todos os dispositivos.</p>}
         {action==='delete'&&<><p>A exclusão remove a conta, as sessões e os projetos e conversas salvos no banco. A ação é permanente.</p>
           <label className="auth-field">Digite o e-mail da conta para confirmar<input name="confirmation" type="email" autoComplete="off" value={confirmation} onChange={event=>setConfirmation(event.target.value)} required/></label></>}
         {error&&<p className="error-text" role="alert">{error}</p>}

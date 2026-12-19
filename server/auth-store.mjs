@@ -67,7 +67,8 @@ function statements(prepare) {
         ON CONFLICT(user_id,kind,item_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
         WHERE study_items.payload=? OR study_items.payload=excluded.payload RETURNING item_id`);
     const accountStats = prepare(
-        `SELECT count(*) AS "totalAccounts", count(*) FILTER (WHERE role='student') AS students,` +
+        `SELECT count(*) AS "totalAccounts", count(*) FILTER (WHERE role='student' AND teacher_enabled=0) AS students,
+        count(*) FILTER (WHERE role='student' AND teacher_enabled=1) AS teachers,` +
         ' (SELECT count(DISTINCT user_id) FROM sessions WHERE expires_at>? AND last_seen_at>=?) AS "onlineAccounts",' +
         ' (SELECT count(*) FROM sessions WHERE expires_at>?) AS "activeSessions" FROM users'
     );
