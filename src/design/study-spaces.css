@@ -6,7 +6,7 @@
 .study-orbit {position:relative;isolation:isolate;overflow:hidden;margin:5px 0 22px;border:1px solid #446449;border-radius:26px;color:#f1fce9;
   background:radial-gradient(ellipse at 51% 62%,#345940,#182f25 53%,#0c2019);padding:clamp(15px,4vw,35px)}
 .study-orbit header {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.study-orbit h1 {font-size:clamp(31px,5.4vw,69px);line-height:1;letter-spacing:-.075em;max-width:14em}
+.study-orbit #orbit-heading {font-size:clamp(31px,5.4vw,69px);line-height:1;letter-spacing:-.075em;max-width:14em}
 .panorama-controls {display:flex;gap:6px}
 .panorama-controls .btn {padding:7px 9px;color:#e5f6da;background:#284234;border:1px solid #5a7860;border-radius:50%;width:39px;height:39px}
 .panorama-controls .btn:hover {background:#466c46}

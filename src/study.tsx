@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Gamepad2, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles, Square } from 'lucide-react';
+import { ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles, Square } from 'lucide-react';
 import { api, completed, daysToExam, localEdition, useStored } from './state';
 import type { Progress } from './state';
 import type { StudyMessage, StudyMode, StudyProject, StudyQuestion, StudyReply, StudySession, StudyStage } from './study-types';
@@ -9,9 +9,9 @@ import { StudyProjects } from './study-projects';
 import type { StudyPdf } from './study-pdf';
 import { StudyGames } from './study-games';
 import { QuestionPractice } from './question-practice';
-import { StudyCrowd, StudyHeroTexture, StudyLoader, StudyWaves, useHeroPointer } from './design/study-motion';
+import { StudyLoader } from './design/study-motion';
 import { StudyWorkflow } from './design/experiences';
-import { StudyGlobe } from './design/study-globe';
+import { ImmersiveStudy } from './design/immersive-study';
 import { StudyPanorama } from './study-companion';
 import './study.css';
 
@@ -127,7 +127,6 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const pdfRead = useRef<AbortController>(null);
   const request = useRef<AbortController>(null);
   const studio = useRef<HTMLDivElement>(null);
-  const hero = useHeroPointer();
   const input = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const project = workspace.items.find(item=>item.id === selectedProject);
@@ -328,23 +327,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   }
 
   return <div className="studio" ref={studio}>
-    {homePage&&<StudyPanorama projects={workspace.items} sessions={history.items}/>}
-    <section ref={hero} className="studio-hero" data-hero-motion aria-labelledby="studio-title" hidden={!homePage}>
-      <StudyWaves/>
-      <StudyHeroTexture/>
-      <div className="studio-hero-copy">
-        <h2 id="studio-title"><span>O que vamos</span><span>estudar hoje<b>?</b></span></h2>
-        <p>Converse com a IA, estude a partir de seus PDFs ou monte uma trilha para a sua próxima prova.</p>
-        <div className="studio-hero-actions">
-          <a className="studio-start" href="#/dashboard/tutor">Começar a estudar <ArrowRight size={17}/></a>
-          <a className="studio-explore" href="#/dashboard/projetos">Meus projetos <ArrowRight size={16}/></a>
-          <a className="studio-explore studio-play" href="#/jogos"><Gamepad2 size={16}/> Jogar e revisar</a>
-        </div>
-      </div>
-      <div className="studio-hero-art" aria-hidden="true"/>
-      <StudyGlobe/>
-      <StudyCrowd/>
-    </section>
+    {homePage&&<><ImmersiveStudy/><StudyPanorama projects={workspace.items} sessions={history.items}/></>}
 
     <nav className="study-jumps" aria-label="Atalhos de estudo" data-study-reveal hidden={gamesPage}>
       <a href="#/dashboard/tutor"><MessageCircle size={16}/> Tutor</a>

@@ -1,0 +1,59 @@
+.immersive-study {--book-ink:#f5ffe7;--book-lime:#d9fa76;--book-pine:#101f17;--book-line:#7290675e;margin-bottom:22px;min-width:0}
+.immersive-panel {position:relative;isolation:isolate;display:grid;align-content:center;min-height:clamp(492px,75svh,748px);overflow:hidden;border:1px solid var(--book-line);border-radius:27px;color:var(--book-ink);background:#111d16;box-shadow:0 18px 50px #141e141c}
+.immersive-layout {display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);align-items:center;min-height:360px}
+.immersive-copy {padding:40px 0 36px clamp(25px,5vw,70px);position:relative;z-index:1}
+.immersive-copy h1 {max-width:12ch;font-size:clamp(46px,5.5vw,79px);font-weight:765;letter-spacing:-.082em;line-height:.94;text-wrap:balance}
+.immersive-copy p {max-width:32ch;margin:19px 0 20px;color:#c5d4be;font-size:clamp(14px,1.65vw,17px);line-height:1.45}
+.immersive-copy .studio-start {color:#182612;background:var(--book-lime)}
+.immersive-scroll {display:none;align-items:center;gap:6px;color:#bdcbb6;margin-top:17px;font-size:12px}
+.immersive-scene {position:relative;min-height:360px;height:100%;perspective:960px;overflow:hidden;isolation:isolate;background:linear-gradient(90deg,#111d16 0,#111d1600 19%),radial-gradient(ellipse at 52% 24%,#7c9d6a77 0,#293d2d 38%,#111d16 69%)}
+.immersive-plinth {position:absolute;top:67%;left:9%;width:80%;height:30%;border-radius:50%;transform:rotateX(62deg);background:radial-gradient(ellipse,#0a140bd9 13%,#1225177e 45%,transparent 73%);filter:blur(6px)}
+.immersive-book {position:absolute;width:min(33%,289px,35svh);aspect-ratio:.76;top:50%;left:56%;transform:translate(calc(-50% + var(--book-travel,0%)),-50%) rotateZ(var(--book-turn,3deg)) rotateX(21deg) rotateY(-12deg);transform-style:preserve-3d}
+.immersive-paper,.immersive-cover,.immersive-cover-face,.immersive-cover-inside {position:absolute;inset:0;border-radius:4px 12px 12px 4px}
+.immersive-paper {transform:translateZ(-7px);background:linear-gradient(100deg,#a1ad7f 0,#e3ebc7 12%,#f2f5d9 56%,#cbd6a8);color:#223b27;box-shadow:6px 6px 0 #c0cda4,9px 10px 0 #6d8754,13px 14px 0 #2c482e,15px 18px 26px #08150dd1;border:1px solid #bcc8a3}
+.immersive-paper::before {content:'';position:absolute;inset:8% 13%;border-radius:3px;border:1px solid #7186524e}
+.immersive-cover {transform-origin:left center;transform:rotateY(var(--book-open,-155deg));transform-style:preserve-3d}
+.immersive-cover-face,.immersive-cover-inside {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8%;backface-visibility:hidden;border:1px solid #9db480;box-shadow:inset 3px 0 5px #0c2118,inset 0 1px 0 #e3f4b77a}
+.immersive-cover-face {background:linear-gradient(118deg,#1a3526 6%,#496046 44%,#2c4b30 65%,#182f23 100%);color:#f2f9d8}
+.immersive-cover-face::before {content:'';position:absolute;inset:8% 10%;border:1px solid #a7c27f94;border-radius:3px 8px 8px 3px}
+.immersive-cover-face svg {width:29%;height:auto;filter:drop-shadow(0 0 10px #b8d57344)}
+.immersive-cover-face span {font-size:clamp(20px,3.3vw,44px);font-weight:775;letter-spacing:-.083em}
+.immersive-cover-face b {color:var(--book-lime)}
+.immersive-cover-inside {transform:rotateY(180deg);background:linear-gradient(110deg,#3c5639,#637b4d 55%,#2c4932)}
+.immersive-cover-inside i {height:1px;width:62%;background:#cfe6a854}
+.immersive-cover-inside i:nth-child(2) {width:48%}
+.immersive-page-mark {display:none;position:absolute;inset:0;align-content:center;justify-items:center;gap:8%;opacity:var(--book-read,1)}
+.immersive-page-mark svg {width:30%;height:auto;stroke-width:1.25}
+.immersive-page-mark strong {font-size:clamp(16px,3vw,39px);letter-spacing:-.065em}
+.immersive-study:not([data-motion]) [data-page=tutor],.immersive-study[data-chapter=tutor] [data-page=tutor],.immersive-study[data-chapter=tracks] [data-page=tracks],.immersive-study[data-chapter=games] [data-page=games] {display:grid}
+.immersive-chapters {position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin:0 clamp(20px,4vw,55px) 24px;border:1px solid var(--book-line);background:#75987235;border-radius:13px;overflow:hidden}
+.immersive-chapters a {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:63px;background:#192b20;color:#ecfadf;padding:9px 12px}
+.immersive-chapters a:is(:hover,:focus-visible),.immersive-study[data-chapter=tutor] [data-link=tutor],.immersive-study[data-chapter=tracks] [data-link=tracks],.immersive-study[data-chapter=games] [data-link=games] {background:#314931;color:#e4ffab}
+.immersive-chapters a:focus-visible {outline-offset:-3px}
+.immersive-chapters strong,.immersive-chapters small {display:block}
+.immersive-chapters small {color:#bdcdb8;line-height:1.35}
+@media(prefers-reduced-motion:no-preference) and (min-height:540px) {
+  .immersive-study[data-motion=yes] {min-height:calc(clamp(492px,75svh,748px) + 64svh)}
+  .immersive-study[data-motion=yes] .immersive-panel {position:sticky;top:var(--immersive-top,76px)}
+  .immersive-study[data-motion=yes] .immersive-scroll {display:flex}
+  .immersive-chapters a {transition:background .2s ease,color .2s ease}
+}
+@media(max-width:680px) {
+  .immersive-panel {min-height:0;border-radius:19px}
+  .immersive-layout {grid-template-columns:minmax(0,1fr);min-height:0}
+  .immersive-copy {padding:22px 17px 0}
+  .immersive-copy h1 {max-width:13ch;font-size:clamp(36px,10vw,59px)}
+  .immersive-copy p {margin:10px 0 12px}
+  .immersive-scroll {margin-top:9px}
+  .immersive-scene {min-height:clamp(154px,28svh,250px);background:radial-gradient(ellipse at 61% 45%,#547551bb,#111d16 67%)}
+  .immersive-book {width:min(28%,140px);left:58%}
+  .immersive-chapters {gap:1px;margin:1px 10px 12px}
+  .immersive-chapters a {gap:4px;grid-template-columns:1fr;justify-items:center;padding:6px 2px;text-align:center;min-height:49px;font-size:12px}
+  .immersive-chapters small,.immersive-chapters a>svg:last-child {display:none}
+}
+@media(prefers-reduced-motion:no-preference) and (max-width:680px) and (min-height:540px) {
+  .immersive-study[data-motion=yes] {min-height:calc(435px + 46svh)}
+}
+@supports not (transform-style:preserve-3d) {
+  .immersive-cover {display:none}
+}

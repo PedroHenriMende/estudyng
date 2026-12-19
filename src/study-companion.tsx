@@ -63,7 +63,7 @@ export function StudyPanorama({projects,sessions}:{projects:StudyProject[];sessi
   return <section className="study-panorama study-orbit" aria-labelledby="orbit-heading" onPointerEnter={event=>{if(event.pointerType==='mouse')setHovered(true);}}
     onPointerLeave={()=>setHovered(false)}
     onFocus={()=>setFocused(true)} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setFocused(false);}}>
-    <header><div><p className="orbit-credit">Estudyng · Criado por Pedro</p><h1 id="orbit-heading">Seu panorama de estudos</h1></div><div className="panorama-controls">
+    <header><div><p className="orbit-credit">Estudyng · Criado por Pedro</p><h2 id="orbit-heading">Seu panorama de estudos</h2></div><div className="panorama-controls">
       <button className="btn" aria-label="Item anterior" onClick={()=>move(-1)}><ChevronLeft size={18}/></button>
       {!reduced&&<button className="btn" aria-label={paused?'Ativar reprodução automática':'Pausar carrossel'} onClick={()=>setPaused(value=>!value)}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}
       <button className="btn" aria-label="Próximo item" onClick={()=>move(1)}><ChevronRight size={18}/></button>
@@ -98,15 +98,15 @@ export function StudyPanorama({projects,sessions}:{projects:StudyProject[];sessi
   </section>;
 }
 
-export function StudyRobot() {
+export function StudyRobot({proactive=true}:{proactive?:boolean}) {
   const [open,setOpen]=useState(false),[greeting,setGreeting]=useState(false),[muted,setMuted]=useState(false),[input,setInput]=useState('');
   useEffect(()=>{
-    if(muted)return;
+    if(muted||!proactive)return;
     const prompt=()=>{if(document.visibilityState==='visible'&&!document.querySelector('dialog[open]'))setGreeting(true);};
     const first=window.setTimeout(prompt,25000);
     const repeat=window.setInterval(prompt,5*60*1000);
     return()=>{window.clearTimeout(first);window.clearInterval(repeat);};
-  },[muted]);
+  },[muted,proactive]);
   useEffect(()=>{
     if(!greeting)return;
     const timer=window.setTimeout(()=>setGreeting(false),8500);
@@ -118,8 +118,9 @@ export function StudyRobot() {
     location.hash='#/dashboard/tutor?pergunta='+encodeURIComponent(input.trim());
     setOpen(false);setGreeting(false);setInput('');
   }
-  return <aside className="study-robot" aria-label="Assistente de estudos" data-open={open||greeting}>
-    {(open||greeting)&&<div className="robot-dialog"><button className="robot-close" aria-label="Fechar mensagem" onClick={()=>{setOpen(false);setGreeting(false);}}><X size={16}/></button>
+  const showDialog=open||(proactive&&greeting);
+  return <aside className="study-robot" aria-label="Assistente de estudos" data-open={showDialog}>
+    {showDialog&&<div className="robot-dialog"><button className="robot-close" aria-label="Fechar mensagem" onClick={()=>{setOpen(false);setGreeting(false);}}><X size={16}/></button>
       <p><strong>Como vão os estudos?</strong></p><p>Conte onde parou ou o que ficou difícil.</p>
       {open&&<><form onSubmit={ask}><input aria-label="Sua mensagem ao tutor" placeholder="Digite uma dúvida…" maxLength={300} required value={input} onChange={event=>setInput(event.target.value)}/>
         <button className="btn primary" type="submit">Abrir no tutor</button></form>

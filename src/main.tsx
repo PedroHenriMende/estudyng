@@ -539,7 +539,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
       </div>
       <footer className="page-footer"><span>Estudyng</span>{activePage==='java'&&<span>Material de Backend Java <b>·</b> SENAI Ribeirão Preto</span>}</footer>
     </main>
-    {account?.role==='student'&&!examLocked&&!arcade&&<StudyRobot/>}
+    {account?.role==='student'&&!examLocked&&!arcade&&<StudyRobot proactive={activePage!=='dashboard'||Boolean(id)}/>}
   </div>;
 }
 
