@@ -104,16 +104,16 @@ export function StudyPanorama({projects,sessions}:{projects:StudyProject[];sessi
   </section>;
 }
 
-export function StudyRobot({proactive=true}:{proactive?:boolean}) {
+export function StudyRobot() {
   const {reduced,t}=useAppearance();
   const [open,setOpen]=useState(false),[greeting,setGreeting]=useState(false),[muted,setMuted]=useState(false),[input,setInput]=useState('');
   useEffect(()=>{
-    if(muted||!proactive||reduced)return;
+    if(muted||reduced)return;
     const prompt=()=>{if(document.visibilityState==='visible'&&!document.querySelector('dialog[open]'))setGreeting(true);};
     const first=window.setTimeout(prompt,25000);
     const repeat=window.setInterval(prompt,5*60*1000);
     return()=>{window.clearTimeout(first);window.clearInterval(repeat);};
-  },[muted,proactive,reduced]);
+  },[muted,reduced]);
   useEffect(()=>{
     if(!greeting)return;
     const timer=window.setTimeout(()=>setGreeting(false),8500);
@@ -125,7 +125,7 @@ export function StudyRobot({proactive=true}:{proactive?:boolean}) {
     location.hash='#/dashboard/tutor?pergunta='+encodeURIComponent(input.trim());
     setOpen(false);setGreeting(false);setInput('');
   }
-  const showDialog=open||(proactive&&greeting);
+  const showDialog=open||greeting;
   return <aside className="study-robot robot-walker" aria-label={t('Assistente de estudos','Study companion')} data-open={showDialog}>
     {showDialog&&<div className="robot-dialog"><button className="robot-close" aria-label="Fechar mensagem" onClick={()=>{setOpen(false);setGreeting(false);}}><X size={16}/></button>
       <p><strong>{t('Como foi seu estudo hoje?','How did your studying go today?')}</strong></p><p>{t('Conte onde parou ou o que ficou difícil.','Tell me where you left off or what felt difficult.')}</p>

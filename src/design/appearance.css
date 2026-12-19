@@ -23,6 +23,14 @@
 .appearance-options select {width:100%;min-height:39px}
 .auth-prefs {display:flex;justify-content:flex-end;margin-bottom:12px}
 @media(max-width:530px){.top-actions .appearance-menu summary span{display:none}}
+@media(max-width:720px){
+  .shell .topbar-inner {grid-template-columns:minmax(0,1fr) auto}
+  .topbar .glass-nav {max-width:100%;min-width:0;justify-self:center}
+}
+@media(max-width:430px){
+  .top-actions {gap:6px}
+  .top-actions .account-menu summary > span:not(:first-child) {display:none}
+}
 .auth-zip {isolation:isolate;position:relative;overflow:hidden}
 .auth-zip::before,.auth-zip::after {content:'';position:absolute;inset:-40%;z-index:-1;pointer-events:none;rotate:-21deg}
 .auth-zip::before {background:repeating-linear-gradient(115deg,transparent 0 3px,#a9cca128 4px 5px),linear-gradient(90deg,#12271f 47%,transparent 47%);animation:zip-left 1.15s ease-out both}

@@ -465,7 +465,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
     <header className="topbar">
       <div className="topbar-inner">
         <a className="brand" href={href('dashboard')} aria-disabled={examLocked||undefined} onClick={e=>{if(examLocked)e.preventDefault();}}><span className="brand-icon"><BookOpen size={20} strokeWidth={2.1}/></span><b>estudyng<span>.</span></b></a>
-        <nav ref={navRef} className="top-nav glass-nav" aria-label="Navegação principal" onPointerLeave={resetGlass}
+        <nav ref={navRef} className="top-nav glass-nav" aria-label={t('Navegação principal','Main navigation')} onPointerLeave={resetGlass}
           onPointerMove={event=>{
             const item=(event.target as HTMLElement).closest('.nav-item');
             if (item&&!item.closest('.nav-dropdown')) moveGlass(item);
@@ -539,7 +539,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
       </div>
       <footer className="page-footer"><span>Estudyng</span>{activePage==='java'&&<span>Material de Backend Java <b>·</b> SENAI Ribeirão Preto</span>}</footer>
     </main>
-    {account?.role==='student'&&!examLocked&&!arcade&&<StudyRobot proactive={activePage!=='dashboard'||Boolean(id)}/>}
+    {account?.role==='student'&&!examLocked&&!arcade&&<StudyRobot/>}
   </div>;
 }
 
