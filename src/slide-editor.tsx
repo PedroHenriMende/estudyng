@@ -2,13 +2,18 @@ import { useState } from 'react';
 import { Copy, MoveDown, MoveUp, Play, Plus, X } from 'lucide-react';
 import { useAppearance } from './appearance';
 
-export type Slide={title:string;body:string;layout?:'intro'|'example'|'exercise'|'code';image?:string};
+export type Slide={title:string;body:string;layout?:'cover'|'intro'|'example'|'exercise'|'code'|'review';image?:string;notes?:string;sourcePage?:number};
 export type Slides={id:string;title:string;kind:'slides';sections:Slide[]};
-const layouts=['intro','example','exercise','code'] as const;
+const layouts=['intro','example','exercise','code','cover','review'] as const;
 
 export function SlideFrame({slide}:{slide:Slide}) {
+  const {t}=useAppearance();
+  const bullets=slide.body.split('\n').map(line=>line.trim()).filter(Boolean);
+  const list=bullets.length>1&&bullets.every(line=>/^[-•]\s+/.test(line));
   return <div className="lesson-slide" data-layout={slide.layout??'intro'}>
-    <div><h3>{slide.title}</h3>{slide.layout==='code'?<pre>{slide.body}</pre>:<p>{slide.body}</p>}</div>
+    <div><h3>{slide.title}</h3>{slide.layout==='code'?<pre>{slide.body}</pre>:
+      list?<ul>{bullets.map((line,i)=><li key={i}>{line.replace(/^[-•]\s+/,'')}</li>)}</ul>:<p>{slide.body}</p>}
+      {slide.sourcePage!==undefined&&<small>{t('PDF, página','PDF, page')} {slide.sourcePage}</small>}</div>
     {slide.image&&<img src={slide.image} alt="" referrerPolicy="no-referrer" onError={event=>{event.currentTarget.hidden=true;}}/>}
   </div>;
 }
@@ -44,9 +49,10 @@ export function SlideEditor({initial,onSave,onClose}:{initial?:Slides;onSave:(sl
     <form className="learning-panel" onSubmit={event=>{event.preventDefault();if(draft.title.trim())onSave({...draft,title:draft.title.trim()});}}>
       <label>{t('Título da apresentação','Presentation title')}<input required maxLength={100} value={draft.title} onChange={event=>setDraft({...draft,title:event.target.value})}/></label>
       <label>{t('Modelo do slide','Slide template')}<select value={slide.layout??'intro'} onChange={event=>change({layout:event.target.value as Slide['layout']})}>
-        {layouts.map((layout,i)=><option key={layout} value={layout}>{[t('Explicação','Explanation'),t('Exemplo','Example'),t('Exercício','Exercise'),t('Código','Code')][i]}</option>)}</select></label>
+        {layouts.map((layout,i)=><option key={layout} value={layout}>{[t('Explicação','Explanation'),t('Exemplo','Example'),t('Exercício','Exercise'),t('Código','Code'),t('Capa','Cover'),t('Revisão','Review')][i]}</option>)}</select></label>
       <label>{t('Título do slide','Slide title')}<input maxLength={160} value={slide.title} onChange={event=>change({title:event.target.value})}/></label>
       <label>{t('Texto do slide','Slide text')}<textarea rows={5} maxLength={5000} value={slide.body} onChange={event=>change({body:event.target.value})}/></label>
+      <label>{t('Notas do apresentador','Speaker notes')}<textarea rows={3} maxLength={2000} value={slide.notes??''} onChange={event=>change({notes:event.target.value||undefined})}/></label>
       <label>{t('Endereço HTTPS da imagem','HTTPS image address')}<input type="url" maxLength={900} pattern="https://.+" value={slide.image??''} onChange={event=>change({image:event.target.value||undefined})}/></label>
       <SlideFrame key={String(index)+slide.image} slide={{...slide,image:slide.image?.startsWith('https://')?slide.image:undefined}}/>
       <div className="inline wrap">{[

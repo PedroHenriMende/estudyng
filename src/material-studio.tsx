@@ -16,7 +16,7 @@ type Material={id:string;title:string;kind:Kind;sections:Slide[];questions?:Stud
 function download(material:Material, key:boolean) {
   const clean=(value:string)=>value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]??char));
   const title=clean(material.title);
-  const sections=material.sections.map(section=>`<section><h2>${clean(section.title)}</h2><p>${clean(section.body)}</p></section>`).join('');
+  const sections=material.sections.map(section=>`<section><h2>${clean(section.title)}</h2><p>${clean(section.body)}</p>${section.sourcePage!==undefined?`<small>PDF, página ${section.sourcePage}</small>`:''}${section.notes?`<details><summary>Notas do apresentador</summary><p>${clean(section.notes)}</p></details>`:''}</section>`).join('');
   const questions=material.questions?.map(question=>`<li><strong>${clean(question.prompt)}</strong>${question.options.length?
     `<ol type="A">${question.options.map(option=>'<li>'+clean(option)+'</li>').join('')}</ol>`:'<div class="lines"></div>'}</li>`).join('')??'';
   const answers=key?`<h2>Gabarito e critérios de correção</h2><ol>${material.questions?.map(question=>`<li>${question.correct>=0?clean(question.options[question.correct])+'. ':''}${clean(question.feedback)}</li>`).join('')??''}</ol>`:'';
@@ -112,8 +112,8 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
   return <div className="material-studio">
     <header className="space-heading"><span className="space-mark">{teacher?<BookOpen/>:<Presentation/>}</span><h1>{teacher?'Estúdio do professor':'Materiais de estudo'}</h1>
       <p>{teacher?'Crie avaliações exigentes e prepare aulas a partir do conteúdo da turma.':'Transforme um tópico ou uma apostila em apresentação, guia ou roteiro.'}</p></header>
-    {teacher&&workspace.ready&&<button className="btn" onClick={()=>setEditing('new')}>{t('Criar apresentação manualmente','Create a presentation manually')}</button>}
-    {teacher&&editing&&<SlideEditor key={editing} initial={current?.kind==='slides'&&editing===current.id?{...current,kind:'slides'}:undefined}
+    {workspace.ready&&<button className="btn" onClick={()=>setEditing('new')}>{t('Criar apresentação manualmente','Create a presentation manually')}</button>}
+    {editing&&<SlideEditor key={editing} initial={current?.kind==='slides'&&editing===current.id?{...current,kind:'slides'}:undefined}
       onClose={()=>setEditing(undefined)} onSave={material=>{workspace.save(material);setActive(material.id);setSlide(0);setEditing(undefined);}}/>}
     {localEdition?<p className="notice">A geração de materiais com IA está disponível na edição com servidor.</p>:
       <div className="material-grid">
@@ -122,6 +122,7 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
             onClick={()=>setKind(value)} disabled={busy}>{value==='video'?<Film size={16}/>:value==='slides'?<Presentation size={16}/>:value==='game'?<Gamepad2 size={16}/>:<FileText size={16}/>} {formats[value]}</button>)}</div>
           <label className="input-label">Tema e objetivos<textarea value={topic} onChange={event=>setTopic(event.target.value)} minLength={3} maxLength={350} rows={3} required/></label>
           <label className="input-label">Etapa<select name="stage" defaultValue="general"><option value="general">Formação livre</option><option value="fundamental">Ensino fundamental</option><option value="medio">Ensino médio</option><option value="superior">Ensino superior</option></select></label>
+          {kind==='slides'&&<label className="input-label">Quantidade de slides<select name="quantity" defaultValue="7">{[5,7,9].map(n=><option key={n}>{n}</option>)}</select></label>}
           {(kind==='exam'||kind==='quiz'||kind==='game')&&<div className="inline wrap"><label className="input-label">Questões<select name="quantity">{[3,5,8,10].map(n=><option key={n}>{n}</option>)}</select></label>
             {kind!=='game'&&<label className="input-label">Tipo<select name="style"><option value="mixed">Mistas</option><option value="objective">Objetivas</option><option value="written">Discursivas</option></select></label>}</div>}
           <label className="input-label">Material de referência<textarea name="reference" maxLength={6000} rows={4} placeholder="Cole anotações, critérios ou um trecho da aula"/></label>
@@ -141,15 +142,17 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
             <button type="button" className="btn" aria-pressed={active===item.id} onClick={()=>{setActive(item.id);setSlide(0);setAnswers(false);}}>{item.title}</button></li>)}</ul>:<p>{workspace.ready?'Os materiais gerados aparecerão aqui.':'Carregando…'}</p>}</section>
           {current&&<article className="panel pad material-preview"><h2>{current.title}</h2>
             {current.kind==='slides'&&current.sections[slide]?<><SlideFrame key={slide} slide={current.sections[slide]}/>
+              {current.sections[slide].notes&&<details key={'notes-'+slide} className="material-notes"><summary>Notas do apresentador</summary><p>{current.sections[slide].notes}</p></details>}
               <p className="inline wrap"><button className="btn" disabled={slide<=0} onClick={()=>setSlide(n=>n-1)} aria-label="Slide anterior"><ArrowLeft size={16}/></button>
                 {slide+1} de {current.sections.length}<button className="btn" disabled={slide>=current.sections.length-1} onClick={()=>setSlide(n=>n+1)} aria-label="Próximo slide"><ArrowRight size={16}/></button></p></>:
-              current.sections.map((section,index)=><section key={index}><h3>{section.title}</h3><p>{section.body}</p></section>)}
+              current.sections.map((section,index)=><section key={index}><h3>{section.title}</h3><p>{section.body}</p>
+                {section.sourcePage!==undefined&&<small>PDF, página {section.sourcePage}</small>}</section>)}
             {current.questions&&<><ol>{current.questions.map((question,index)=><li key={index}><strong>{question.prompt}</strong>
               {!!question.options.length&&<ol type="A">{question.options.map((option,i)=><li key={i}>{option}</li>)}</ol>}
               {answers&&<p>{question.correct>=0&&<b>{question.options[question.correct]}. </b>}{question.feedback}</p>}</li>)}</ol>
               <button className="btn" onClick={()=>setAnswers(value=>!value)}>{answers?'Ocultar gabarito':'Ver gabarito e critérios'}</button></>}
             <div className="inline wrap"><button className="btn" onClick={()=>download(current,false)}><Download size={16}/> Baixar material</button>
-              {teacher&&current.kind==='slides'&&<button className="btn" onClick={()=>setEditing(current.id)}>{t('Editar slides','Edit slides')}</button>}
+              {current.kind==='slides'&&<button className="btn" onClick={()=>setEditing(current.id)}>{t('Editar slides','Edit slides')}</button>}
               {teacher&&current.kind==='game'&&<button className="btn primary" disabled={busy||workspace.syncing||Boolean(workspace.error)} onClick={()=>void run(async signal=>{
                 const {code}=await api<{code:string}>('class-game/share',{itemId:current.id},signal);
                 setShared({id:current.id,url:location.origin+'/#/turma/'+code});

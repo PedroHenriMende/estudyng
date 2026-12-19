@@ -134,6 +134,63 @@ test('jogo para a turma substitui pergunta cujas alternativas têm o mesmo valor
     assert.deepEqual(game.questions.map(question=>question.options[question.correct]),valid.map(({options})=>options[0]));
 });
 
+test('apresentações usam um esquema próprio e guardam exemplos, notas e páginas reais',async t=>{
+    const original=process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY='mock-for-test';
+    t.after(()=>{if(original===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=original;});
+    const sections=[
+        {title:'Frações no cotidiano',body:'Compare partes do mesmo inteiro.',layout:'cover',notes:'Mostre duas pizzas do mesmo tamanho.',page:2},
+        {title:'Denominador comum',body:'- Encontre um múltiplo comum.\n- Reescreva as frações.',layout:'intro',notes:'Use denominadores 2 e 4.',page:2},
+        {title:'Comparação resolvida',body:'1/2 = 2/4; 2/4 > 1/4.',layout:'example',notes:'Represente os dois resultados lado a lado.',page:2},
+        {title:'Sua vez',body:'Compare 2/3 e 3/4.',layout:'exercise',notes:'8/12 < 9/12, logo 2/3 < 3/4.',page:99},
+        {title:'Retome a estratégia',body:'Explique o que manteve cada fração equivalente.',layout:'review',notes:'Peça uma justificativa oral.',page:0}
+    ];
+    let calls=0;
+    t.mock.method(globalThis,'fetch',async(_url,init)=>{
+        const body=JSON.parse(init.body);
+        assert.equal(body.text.format.name,'estudyng_slides');
+        assert.deepEqual(body.text.format.schema.properties.sections.items.required,['title','body','page','layout','notes']);
+        assert.match(body.input[0].content,/\bquantidadeExataDeSecoes":5/);
+        assert.match(body.input[0].content,/"page":2/);
+        const response=calls++===0?sections.slice(0,4):sections;
+        return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({title:'Frações',sections:response})}]}]});
+    });
+    const slides=await generateMaterial({kind:'slides',topic:'Comparação de frações',quantity:5,
+        document:{passages:[{page:2,text:'Compare partes de inteiros do mesmo tamanho.'}]}},false);
+    assert.equal(calls,2);
+    assert.deepEqual(slides.sections.map(({layout})=>layout),sections.map(({layout})=>layout));
+    assert.equal(slides.sections[3].notes,sections[3].notes);
+    assert.equal(slides.sections[0].sourcePage,2);
+    assert.equal(slides.sections[3].sourcePage,undefined);
+});
+
+test('jogos de estudo descartam pares repetidos e preservam a resposta do quiz depois do embaralhamento',async t=>{
+    const original=process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY='mock-for-test';
+    t.after(()=>{if(original===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=original;});
+    const memory=[
+        {term:'Clorofila',definition:'Pigmento que absorve luz.'},
+        {term:'Estômato',definition:'Poro de troca de gases.'},
+        {term:'Glicose',definition:'Açúcar produzido no processo.'},
+        {term:'Cloroplasto',definition:'Organela em que ocorre o processo.'}
+    ];
+    const quiz=[1,2,3,4].map(n=>({prompt:'Quanto vale a metade de '+n*2+'?',options:[String(n),String(n+7),String(n+8),String(n+9)],
+        correct:0,feedback:'Divida por dois para achar a metade.'}));
+    let memoryAttempts=0;
+    t.mock.method(globalThis,'fetch',async(_url,init)=>{
+        const body=JSON.parse(init.body);
+        const rows=body.text.format.name==='estudyng_memory'
+            ?memoryAttempts++===0?[...memory.slice(0,3),memory[0]]:memory:quiz;
+        return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({title:'Jogo de revisão',rows})}]}]});
+    });
+    const matching=await generateMaterial({kind:'memory-deck',topic:'Fotossíntese',quantity:4},false);
+    const questions=await generateMaterial({kind:'quiz-deck',topic:'Divisão por dois',quantity:4},false);
+    assert.equal(memoryAttempts,2);
+    assert.deepEqual(matching.rows.map(({values})=>values),memory.map(({term,definition})=>[term,definition]));
+    assert.deepEqual(questions.rows.map(({values,correct})=>values[correct+1]),['1','2','3','4']);
+    assert.equal(questions.rows[0].feedback,quiz[0].feedback);
+});
+
 test('Ollama recebe o material da turma e as dificuldades recentes no contexto', async t => {
     const original = process.env.ESTUDYNG_OLLAMA_MODEL;
     process.env.ESTUDYNG_OLLAMA_MODEL = 'qwen3:4b';

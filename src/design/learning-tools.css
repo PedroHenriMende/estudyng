@@ -14,9 +14,16 @@
 .lesson-slide {min-height:clamp(205px,38vw,470px);display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:minmax(0,.68fr);align-items:center;gap:18px;padding:clamp(18px,5vw,54px);border:1px solid #687d6655;border-radius:14px;background:#19392e;color:#f5ffec;overflow:hidden;overflow-wrap:anywhere}
 .lesson-slide h3 {font-size:clamp(26px,4.4vw,58px);line-height:1.04;letter-spacing:-.06em;margin-bottom:14px}
 .lesson-slide p {white-space:pre-wrap;line-height:1.52}
+.lesson-slide ul {display:grid;gap:.5em;padding-inline-start:1.3em}
+.lesson-slide small {display:block;margin-top:14px;opacity:.88}
+.lesson-slide[data-layout=cover] {background:linear-gradient(135deg,var(--identity-mid),var(--identity-dark));color:var(--identity-paper)}
+.lesson-slide[data-layout=review] {background:var(--identity-paper);color:var(--identity-ink);border-inline-start:5px solid var(--identity-halo)}
 .lesson-slide img {width:100%;max-height:320px;object-fit:contain;border-radius:8px}
 .lesson-slide[data-layout=example]{background:#f1eed9;color:#263529}
 .lesson-slide[data-layout=exercise]{background:#d4ead0;color:#17382a}
 .lesson-slide[data-layout=code]{background:#1a2728;color:#edf7f1}
 .lesson-slide pre {white-space:pre-wrap;font-family:monospace}
 .slide-editor .learning-panel {padding:4px;box-shadow:none;border:0}
+.material-notes {margin-block:10px;padding:10px 14px;border:1px solid var(--edge);border-radius:9px}
+.material-notes summary {cursor:pointer;font-weight:650}
+.material-notes p {white-space:pre-wrap;margin-top:8px}

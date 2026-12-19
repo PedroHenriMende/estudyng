@@ -34,10 +34,13 @@ function validateStudyItem(kind, item) {
         typeof item.title !== 'string' || !item.title.trim() || item.title.length > 100) return false;
     if (kind==='games') return Array.isArray(item.rows) && item.rows.length>=2 && item.rows.length<=20 &&
         item.rows.every(row=>row && Array.isArray(row.values) && row.values.every(value=>typeof value==='string'&&value.trim()&&value.length<=240) &&
-            (item.kind==='memory'?row.values.length===2:item.kind==='quiz'&&row.values.length===5&&Number.isInteger(row.correct)&&row.correct>=0&&row.correct<4));
+            (item.kind==='memory'?row.values.length===2:item.kind==='quiz'&&row.values.length===5&&Number.isInteger(row.correct)&&row.correct>=0&&row.correct<4&&
+                (row.feedback===undefined||typeof row.feedback==='string'&&row.feedback.length<=600)));
     if (kind==='materials') return ['slides','guide','video','exam','quiz','game'].includes(item.kind) &&
         Array.isArray(item.sections)&&item.sections.length<=20&&item.sections.every(section=>typeof section?.title==='string'&&section.title.length<=160&&typeof section.body==='string'&&section.body.length<=5000&&
-            (section.layout===undefined||['intro','example','exercise','code'].includes(section.layout))&&
+            (section.layout===undefined||['cover','intro','example','exercise','code','review'].includes(section.layout))&&
+            (section.notes===undefined||typeof section.notes==='string'&&section.notes.length<=2000)&&
+            (section.sourcePage===undefined||Number.isInteger(section.sourcePage)&&section.sourcePage>=1&&section.sourcePage<=200)&&
             (section.image===undefined||typeof section.image==='string'&&section.image.length<=900&&/^https:\/\//.test(section.image))) &&
         (item.questions===undefined||(Array.isArray(item.questions)&&item.questions.length<=10&&item.questions.every(question=>
             typeof question?.prompt==='string'&&typeof question.feedback==='string'&&Array.isArray(question.options)&&question.options.every(option=>typeof option==='string')&&Number.isInteger(question.correct)))) &&
@@ -173,6 +176,8 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     } catch(error) {
                         if(request.signal.aborted)return;
                         if(error instanceof TypeError)throw error;
+                        if(error.code==='AI_REQUIRED')return json(res,503,{error:error.message});
+                        if(error.code==='AI_LIMIT'||error.code==='GROQ_LIMIT')return json(res,429,{error:'A cota da IA foi atingida. Tente novamente mais tarde.'});
                         console.error('Materiais:',error.code??error.name);
                         return json(res,503,{error:'Não foi possível gerar o material agora. Tente novamente em instantes.'});
                     }
