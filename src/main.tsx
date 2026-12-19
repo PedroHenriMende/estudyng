@@ -17,7 +17,7 @@ import { ClassGame } from './class-game';
 import { PublicInfo } from './public-info';
 import { StudyRobot } from './study-companion';
 import { ProgressDashboard } from './progress-dashboard';
-import { StudyIntro } from './design/study-intro';
+import { AppearanceMenu, AppearanceProvider, useAppearance } from './appearance';
 import { AccountMenu, SessionGate } from './auth';
 import { ExperienceIndex, ExperienceScene, ProPage, experiences } from './design/experiences';
 import './design/site-motion.css';
@@ -358,6 +358,7 @@ function Plan({progress,exercises}:{progress:Progress;exercises:Exercise[]}) {
 }
 
 function App({ account, logout, onProfile }: {account?: Account; logout?: () => Promise<void>;onProfile?:(account:Account)=>void}) {
+  const {t}=useAppearance();
   const [path,setPath]=useState(route);
   const [theme,setTheme]=useStored<'dark'|'light'>('theme','light');
   const [progress,setProgress]=useStored('progress.v1',initial);
@@ -461,7 +462,6 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
     }}><Icon size={17} strokeWidth={1.8}/><span>{label}</span></a>;
   };
   return <div className={'shell'+(activePage==='dashboard'?' studio-shell':'')+(scene?' scene-shell':'')+(arcade?' arcade-shell':'')}>
-    <StudyIntro active={activePage==='dashboard'&&!id}/>
     <header className="topbar">
       <div className="topbar-inner">
         <a className="brand" href={href('dashboard')} aria-disabled={examLocked||undefined} onClick={e=>{if(examLocked)e.preventDefault();}}><span className="brand-icon"><BookOpen size={20} strokeWidth={2.1}/></span><b>estudyng<span>.</span></b></a>
@@ -474,11 +474,10 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
             if (item&&!item.closest('.nav-dropdown')&&item.matches(':focus-visible')) moveGlass(item);
           }} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))resetGlass();}}>
           <span className="glass-lens" aria-hidden="true"/>
-          {item('dashboard','Início',Sparkles)}
+          {item('dashboard',t('Início','Home'),Sparkles)}
           {item('dashboard/tutor','Tutor',BookOpen)}
-          {item('materiais','Materiais',Presentation)}
-          {!localEdition&&item('professor/entrar','Professor',GraduationCap)}
-          {item('jogos','Jogos',Gamepad2)}
+          {item('materiais',t('Materiais','Materials'),Presentation)}
+          {item('jogos',t('Jogos','Games'),Gamepad2)}
           {categories.map(group=>{
             const expanded=openGroup===group.id;
             const selected=group.items.some(([url])=>url===activePage||(!examLocked && url===path));
@@ -494,16 +493,17 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
                 e.currentTarget.focus();
                 setOpenGroup(current=>current===group.id?null:group.id);
               }}>
-                {group.label}<ChevronDown size={14}/>
+                {t(group.label,group.id==='preparacao'?'Preparation':'Study')}<ChevronDown size={14}/>
               </button>
               <div className="nav-dropdown" id={'nav-'+group.id} hidden={!expanded}>
                 {group.items.map(([url,label,Icon])=>item(url,label,Icon))}
               </div>
             </div>;
           })}
-          {item('desempenho','Progresso',ChartNoAxesColumnIncreasing)}
+          {item('desempenho',t('Progresso','Progress'),ChartNoAxesColumnIncreasing)}
         </nav>
         <div className="top-actions">
+          <AppearanceMenu/>
           {localEdition&&<span className="live-label">Modo local</span>}
           <button className="icon-btn theme-toggle" aria-label={theme==='dark'?'Ativar tema claro':'Ativar tema escuro'} title={theme==='dark'?'Tema claro':'Tema escuro'} onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>
           {account&&logout&&onProfile&&<AccountMenu account={account} logout={logout} onProfile={onProfile}/>}
@@ -544,6 +544,7 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
 }
 
 function Root() {
+  const {t}=useAppearance();
   const gameCode=()=>location.hash.match(/^#\/turma\/([\w-]{16})$/)?.[1];
   const info=location.pathname.replace(/^\/|\/$/g,'');
   const [code,setCode]=useState(gameCode);
@@ -558,11 +559,11 @@ function Root() {
     ? <div className="shell teacher-area">
       <header className="topbar"><div className="topbar-inner">
         <a className="brand" href="#/professor"><span className="brand-icon"><GraduationCap size={20}/></span><b>estudyng<span>.</span></b></a>
-        <AccountMenu account={account} logout={logout} onProfile={onProfile}/>
+        <div className="top-actions"><AppearanceMenu/><AccountMenu account={account} logout={logout} onProfile={onProfile}/></div>
       </div></header>
-      <main className="content"><MaterialStudio teacher/></main>
+      <main className="content"><section className="teacher-corridor" aria-label={t('Estúdio do professor','Teacher studio')}><div aria-hidden="true"><i/><i/><i/><i/></div><h1>{t('Estúdio do professor','Teacher studio')}</h1><a className="btn" href="#/professor" onClick={event=>{event.preventDefault();document.getElementById('materiais-professor')?.scrollIntoView({block:'start'});}}>{t('Criar aula','Create a lesson')}</a></section><div id="materiais-professor"><MaterialStudio teacher/></div></main>
     </div>
     : <App account={account} logout={logout} onProfile={onProfile}/>}</SessionGate>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Root/></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><AppearanceProvider><Root/></AppearanceProvider></StrictMode>);

@@ -23,7 +23,32 @@ function send(base, route, body, headers = {}) {
     });
 }
 
-test('link de acesso é único e o acesso de professor é uma sessão separada',async()=>{
+test('cadastro publicado verifica o Gmail antes de criar uma conta única',async t=>{
+    const oldCloud=process.env.ESTUDYNG_CLOUD;
+    process.env.ESTUDYNG_CLOUD='1';
+    t.after(()=>{
+        if(oldCloud===undefined)delete process.env.ESTUDYNG_CLOUD;
+        else process.env.ESTUDYNG_CLOUD=oldCloud;
+    });
+    const delivery=[];
+    const auth=createAuth(':memory:',{available:true,send:async(email,token)=>delivery.push({email,token})});
+    const app=createApp({auth,secureCookies:false});
+    const base=await listen(app);
+    try{
+        assert.equal((await send(base,'requestEmail',{email:'aluno@example.com'})).status,400);
+        const gmail={...registration,email:'  Aluno@gmail.com  '};
+        assert.equal((await send(base,'register',gmail)).status,400);
+        assert.equal((await send(base,'requestEmail',gmail)).status,202);
+        assert.equal(delivery[0].email,'aluno@gmail.com');
+        const verified={...gmail,verificationToken:delivery[0].token};
+        assert.equal((await send(base,'register',verified)).status,201);
+        assert.equal((await send(base,'register',verified)).status,400);
+        assert.equal((await send(base,'requestEmail',{...gmail,email:'ALUNO@GMAIL.COM',role:'teacher'})).status,202);
+        assert.equal(delivery.length,1);
+    }finally{await close(app);}
+});
+
+test('link de acesso é único e a conta de professor tem permissões próprias',async()=>{
     let signup,magic;
     const mailer={available:true,send:async(_email,token)=>{signup=token;},sendLogin:async(_email,token)=>{magic=token;}};
     const auth=createAuth(':memory:',mailer);
@@ -43,7 +68,14 @@ test('link de acesso é único e o acesso de professor é uma sessão separada',
         const exam=await fetch(base+'/api/study/material',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({kind:'exam',topic:'História'})});
         assert.equal(exam.status,403);
         assert.equal((await send(base,'teacher',{role:'manager'},{cookie})).status,404);
-        const selected=await send(base,'login',{...credentials,role:'teacher'});
+        assert.equal((await send(base,'login',{...credentials,role:'teacher'})).status,401);
+        const teacher={...registration,email:'professor@gmail.com',role:'teacher'};
+        await send(base,'requestEmail',teacher);
+        const createdTeacher=await send(base,'register',{...teacher,role:'student',verificationToken:signup});
+        assert.equal(createdTeacher.status,201);
+        assert.equal((await createdTeacher.json()).user.teacherMode,true);
+        assert.equal((await send(base,'login',{...teacher,role:'student'})).status,401);
+        const selected=await send(base,'login',teacher);
         assert.equal(selected.status,200);
         const {user}=await selected.json();
         assert.equal(user.role,'student');assert.equal(user.teacherMode,true);
@@ -51,6 +83,7 @@ test('link de acesso é único e o acesso de professor é uma sessão separada',
         assert.equal((await fetch(base+'/api/manager/audit',{headers:{cookie}})).status,403);
         assert.equal((await (await fetch(base+'/api/auth/session',{headers:{cookie}})).json()).user.teacherMode,undefined);
         assert.equal((await (await fetch(base+'/api/auth/session',{headers})).json()).user.teacherMode,true);
+        assert.equal((await fetch(base+'/api/study/workspace/projects',{headers})).status,403);
         const path=base+'/api/study/workspace/materials', share=base+'/api/class-game/share';
         const item={id:'game-1',title:'Frações',kind:'game',sections:[],questions:[{prompt:'Quanto é a metade de 8?',options:['2','4','6'],correct:1,feedback:'Divida 8 por 2.'}]};
         const post=(url,body,session={})=>fetch(url,{method:'POST',headers:{'content-type':'application/json',...session},body:JSON.stringify(body)});
@@ -63,6 +96,13 @@ test('link de acesso é único e o acesso de professor é uma sessão separada',
         const publicPath=base+'/api/class-game/'+code;
         assert.deepEqual(await (await fetch(publicPath)).json(),{title:item.title,questions:[{prompt:item.questions[0].prompt,options:item.questions[0].options}]});
         assert.equal((await post(publicPath,{answers:[1]}).then(response=>response.json())).results[0].passed,true);
+        const memory={id:'memory-1',title:'Termos',kind:'memory',rows:[{values:['A','a']},{values:['B','b']}]};
+        const quiz={id:'quiz-1',title:'Revisão',kind:'quiz',rows:[1,2].map(n=>({values:[String(n),'A','B','C','D'],correct:n}))};
+        for(const game of [memory,quiz])assert.equal((await post(base+'/api/study/workspace/games',{item:game,previous:null},{cookie})).status,200);
+        assert.equal((await (await fetch(base+'/api/study/workspace/games',{headers:{cookie}})).json()).length,2);
+        const slides={id:'slides-1',title:'Funções',kind:'slides',sections:[{title:'Exemplo',body:'f(x)=2x',layout:'example',image:'https://example.com/photo.webp'}]};
+        assert.equal((await post(path,{item:slides,previous:null},headers)).status,200);
+        assert.deepEqual((await (await fetch(path,{headers})).json()).find(item=>item.id===slides.id),slides);
     } finally {await close(app);}
 });
 
@@ -115,16 +155,19 @@ test('OAuth exige o estado do navegador e restaura conversas e trilhas da conta 
             const saved=await fetch(base+'/api/study/workspace/'+kind,{method:'POST',headers,body:JSON.stringify({item,previous:null})});
             assert.equal(saved.status,200);
         }
-        const {callback,state}=await startGoogle('?access=teacher');
+        const teacherAttempt=await startGoogle('?access=teacher');
+        assert.equal((await teacherAttempt.callback(teacherAttempt.state)).headers.get('location'),'/#/professor/entrar?google=failed');
+        const exchangesBefore=tokenExchanges;
+        const {callback,state}=await startGoogle();
         const rejected=await callback('a'.repeat(43));
-        assert.equal(rejected.headers.get('location'),'/#/professor/entrar?google=failed');
-        assert.equal(tokenExchanges,0);
+        assert.equal(rejected.headers.get('location'),'/#/entrar?google=failed');
+        assert.equal(tokenExchanges,exchangesBefore);
         const entered=await callback(state);
-        assert.equal(entered.headers.get('location'),'/#/professor');
+        assert.equal(entered.headers.get('location'),'/#/dashboard');
         const nextHeaders={cookie:entered.headers.getSetCookie()[1].split(';')[0]};
         const session=await (await fetch(base+'/api/auth/session',{headers:nextHeaders})).json();
         assert.equal(session.user.id,user.id);
-        assert.equal(session.user.teacherMode,true);
+        assert.equal(session.user.teacherMode,undefined);
         for (const [kind,item] of [['projects',trail],['sessions',chat]]) {
             const items=await (await fetch(base+'/api/study/workspace/'+kind,{headers:nextHeaders})).json();
             assert.deepEqual(items,[item]);

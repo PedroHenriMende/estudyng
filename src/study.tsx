@@ -13,6 +13,7 @@ import { StudyLoader } from './design/study-motion';
 import { StudyWorkflow } from './design/experiences';
 import { ImmersiveStudy } from './design/immersive-study';
 import { StudyPanorama } from './study-companion';
+import { useAppearance } from './appearance';
 import './study.css';
 
 const modes = [
@@ -102,6 +103,8 @@ function Worksheet({text,questions}: {text:string;questions:StudyQuestion[]}) {
 export function StudyStudio({ progress, section, visible, projectRoute, sessionRoute, incoming }: {
   progress: Progress; section?:string; visible:boolean; projectRoute?:string; sessionRoute?:string; incoming?:string;
 }) {
+  const {t}=useAppearance();
+  const [studyChoice,setStudyChoice]=useState<'java'|'other'>();
   const history = useStudyWorkspace<StudySession>('sessions','estudyng.sessions.v1');
   const workspace = useStudyWorkspace<StudyProject>('projects','estudyng.projects.v1');
   const [selectedProject, setProjectId] = useStored<string|null>('estudyng.project.active',null);
@@ -135,7 +138,6 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const session = sessions.find(item => item.id === active);
   const messages = session?.messages ?? [];
   const conversationFull = messages.length >= conversationLimit;
-  const tutorQuestions = [...messages].reverse().find(message => message.role==='assistant' && message.presentation!=='worksheet' && message.questions?.length)?.questions ?? [];
   const performance = score(messages);
   const days = daysToExam();
   const javaDone = completed(progress).size;
@@ -146,11 +148,12 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const workspacePage=Boolean(section)&&!gamesPage;
   const homePage=!section;
 
+  const projectExists=workspace.items.some(item=>item.id===projectRoute);
   useEffect(()=>{
-    if (projectRoute && workspace.items.some(item=>item.id===projectRoute)) {
+    if (projectRoute && projectExists) {
       setProjectId(projectRoute);setActive(undefined);
     }
-  },[projectRoute,workspace.ready,setProjectId]);
+  },[projectRoute,projectExists,setProjectId]);
 
   useEffect(()=>{
     if(section==='tutor'&&incoming) {setMode('chat');setPrompt(incoming.slice(0,1200));}
@@ -229,7 +232,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
     startSession();
   }
 
-  async function generateTrail(item:StudyProject) {
+  async function generateTrail(item:StudyProject,openAfter=false) {
     if (planning||localEdition) return;
     setPlanning(true);setPlanError('');
     try {
@@ -238,13 +241,14 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
         reference:item.steps.length?'Etapas existentes; sugira próximas etapas sem repetir: '+item.steps.map(step=>step.title).join('; '):undefined
       });
       const used=new Set(item.steps.map(step=>step.title.toLocaleLowerCase()));
-      const additions=result.sections.flatMap(({title})=>{
+      const additions=result.sections.flatMap(({title,body})=>{
         const name=title.slice(0,140),key=name.toLocaleLowerCase();
         if(used.has(key))return [];
-        used.add(key);return [{id:crypto.randomUUID(),title:name,done:false}];
+        used.add(key);return [{id:crypto.randomUUID(),title:name,activity:body.slice(0,2000),done:false}];
       });
       if(!additions.length)throw new Error('A IA repetiu as etapas existentes. Ajuste o objetivo e tente novamente.');
       workspace.save({...item,steps:[...item.steps,...additions].slice(0,30)});
+      if(openAfter)location.hash='#/dashboard/projetos/'+item.id;
     } catch(reason) {setPlanError(reason instanceof Error?reason.message:'Não foi possível gerar a trilha.');}
     finally {setPlanning(false);}
   }
@@ -327,7 +331,20 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   }
 
   return <div className="studio" ref={studio}>
-    {homePage&&<><ImmersiveStudy/><StudyPanorama projects={workspace.items} sessions={history.items}/></>}
+    {homePage&&<><ImmersiveStudy/><section className="learning-tools panel" aria-labelledby="study-choice">
+      <h2 id="study-choice">{t('O que você quer aprender?','What do you want to learn?')}</h2>
+      <div className="inline wrap"><button className="btn" aria-pressed={studyChoice==='java'} onClick={()=>setStudyChoice('java')}>{t('Programação','Programming')}</button>
+        <button className="btn" aria-pressed={studyChoice==='other'} onClick={()=>setStudyChoice('other')}>{t('Outro assunto','Another subject')}</button></div>
+      {studyChoice==='java'&&<a className="btn" href="#/java">{t('Abrir trilha de Java','Open the Java track')}</a>}
+      {studyChoice==='other'&&<form className="learning-panel" onSubmit={event=>{
+        event.preventDefault();const fields=new FormData(event.currentTarget);const title=String(fields.get('topic')).trim();
+        if(title)void generateTrail({id:crypto.randomUUID(),title,goal:String(fields.get('goal')).trim(),steps:[]},true);
+      }}><label>{t('Assunto','Subject')}<input name="topic" required minLength={3} maxLength={100}/></label>
+        <label>{t('Objetivo','Goal')}<input name="goal" maxLength={300}/></label>
+        <button className="btn primary" disabled={!workspace.ready||planning||localEdition}>{planning?t('Gerando trilha…','Generating track…'):t('Gerar e salvar trilha','Generate and save track')}</button>
+        {localEdition&&<p>{t('A geração automática está disponível na edição com servidor.','Automatic generation is available in the server edition.')}</p>}
+        {planError&&<p role="alert">{planError}</p>}</form>}
+    </section><StudyPanorama projects={workspace.items} sessions={history.items}/></>}
 
     <nav className="study-jumps" aria-label="Atalhos de estudo" data-study-reveal hidden={gamesPage}>
       <a href="#/dashboard/tutor"><MessageCircle size={16}/> Tutor</a>
@@ -475,7 +492,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
             }}>{label}<ChevronRight size={13}/></button>)}
           </div>
         </section>
-        <section className="studio-java" data-study-reveal>
+        {studyChoice==='java'&&<section className="studio-java" data-study-reveal>
           <span><CalendarDays size={15}/> {days > 0 ? 'Prova em ' + days + (days === 1 ? ' dia' : ' dias') : 'Trilha de programação'}</span>
           <h2>Backend<br/>Java</h2>
           <p>{javaDone} de 60 exercícios concluídos</p>
@@ -483,7 +500,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
             <i style={{width: Math.min(javaDone / 60 * 100, 100) + '%'}}/>
           </div>
           <a href="#/java">Preparação para a prova <ArrowRight size={16}/></a>
-        </section>
+        </section>}
         <section className="studio-sessions" data-study-reveal>
           <div><h2><Layers3 size={17}/> Conversas</h2><button type="button" title="Nova conversa" aria-label="Nova conversa" disabled={pending || readingPdf} onClick={() => startSession()}><Plus size={19}/></button></div>
           {!history.ready && !history.error && <p className="study-loading-line" role="status"><StudyLoader variant="dots"/> Carregando suas conversas…</p>}
@@ -497,7 +514,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
         </section>
       </aside>
     </div>
-    <div hidden={!gamesPage}><StudyGames tutorQuestions={tutorQuestions} visible={visible&&gamesPage}/></div>
+    <div hidden={!gamesPage}><StudyGames visible={visible&&gamesPage}/></div>
     <div hidden={!homePage}><StudyWorkflow disabled={pending||readingPdf} onTry={(step,example)=>{
       setMode((['chat','quiz','plan'] as const)[step]);
       setPrompt(example);

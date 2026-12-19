@@ -86,6 +86,7 @@ export async function createPostgresAuth(connectionString, mailer = verification
 
 function buildAuth(store, mailer) {
     const requireVerifiedEmail=Boolean(mailer)||process.env.ESTUDYNG_CLOUD==='1';
+    const gmailOnly=process.env.ESTUDYNG_CLOUD==='1';
     async function limit(req, purpose, email) {
         const now = Date.now();
         const ip = clientIP(req);
@@ -112,12 +113,12 @@ function buildAuth(store, mailer) {
             previousDigest:previous ? hashToken(previous) : undefined };
     }
 
-    async function createAccount(body, role, req, verified) {
+    async function createAccount(body, role, req, verified, teacher=false) {
         const email = verified?.email ?? normalizeEmail(body.email);
         const name = normalizeName(body.name);
         const password = body.password;
-        if (!validEmail(email)) {
-            return { status: 400, error: 'Informe um e-mail válido.' };
+        if (!validEmail(email) || (gmailOnly && role==='student' && !email.endsWith('@gmail.com'))) {
+            return { status: 400, error: gmailOnly&&role==='student'?'Use um endereço @gmail.com válido.':'Informe um e-mail válido.' };
         }
         if (!validName(name)) {
             return { status: 400, error: 'Informe um nome de 2 a 80 caracteres.' };
@@ -128,11 +129,11 @@ function buildAuth(store, mailer) {
         if (blocked) return blocked;
         const salt = randomBytes(16);
         const hash = await hashPassword(password, salt);
-        const session = req ? newSession(req) : undefined;
+        const session = req ? newSession(req,teacher) : undefined;
         const now = Date.now();
-        const user = await store.addAccount([randomUUID(),name,email,salt,hash,now,role,verified ? now : null],session,verified?.digest);
+        const user = await store.addAccount([randomUUID(),name,email,salt,hash,now,role,verified ? now : null,Number(teacher)],session,verified?.digest);
         if (!user && verified) return invalidVerification;
-        return user ? {user,token:session?.token} : {status:409,error:'Já existe uma conta com esse e-mail.'};
+        return user ? {user:accountDetails({...user,teacher_mode:teacher}),token:session?.token} : {status:409,error:'Já existe uma conta com esse e-mail.'};
     }
 
     return {
@@ -151,7 +152,8 @@ function buildAuth(store, mailer) {
             const now = Date.now();
             const hash = hashToken(token);
             const session = await store.findSession.get(hash, now);
-            if (!session || (requireVerifiedEmail && session.role==='student' && !session.email_verified_at)) return null;
+            if (!session || (requireVerifiedEmail && session.role==='student' && !session.email_verified_at) ||
+                Boolean(session.teacher_enabled)!==Boolean(session.teacher_mode)) return null;
             if (now - session.last_seen_at >= heartbeatInterval) await store.touchSession.run(now, hash, now, now-heartbeatInterval);
             return accountDetails(session);
         },
@@ -169,7 +171,7 @@ function buildAuth(store, mailer) {
             const session=newSession(req,teacher);
             let user;
             try {
-                user=await store.signInFromGoogle([randomUUID(),validName(name)?name:'Estudante',email,randomBytes(16),randomBytes(64),session.now,session.now,sub],session);
+                user=await store.signInFromGoogle([randomUUID(),validName(name)?name:'Estudante',email,randomBytes(16),randomBytes(64),session.now,session.now,sub,Number(teacher)],session);
             } catch (error) {
                 if (error.code!=='23505' && error.errcode!==2067) throw error;
             }
@@ -212,7 +214,9 @@ function buildAuth(store, mailer) {
         async databaseHealth() {
             const start=performance.now();
             const row=await store.dbSummary.get();
-            return {engine:store.engine,latencyMs:Math.round(performance.now()-start),counts:Object.fromEntries(Object.entries(row).map(([key,value])=>[key,Number(value)]))};
+            const bytes=await Promise.resolve().then(()=>store.databaseBytes()).catch(()=>null);
+            return {engine:store.engine,latencyMs:Math.round(performance.now()-start),bytes:Number.isFinite(bytes)?bytes:null,
+                counts:Object.fromEntries(Object.entries(row).map(([key,value])=>[key,Number(value)]))};
         },
         async manageStudent(actor, action, {id,name,confirmation}) {
             if (typeof id!=='string'||! /^[a-f0-9-]{36}$/i.test(id)) return {status:400,error:'Identificação de conta inválida.'};
@@ -232,7 +236,8 @@ function buildAuth(store, mailer) {
         async requestEmail(req, body) {
             if (!mailer?.available) return {status:503,error:'O envio de e-mail está indisponível. Tente novamente mais tarde.'};
             const email = normalizeEmail(body.email);
-            if (!validEmail(email)) return {status:400,error:'Informe um e-mail válido.'};
+            const teacher=body.role==='teacher';
+            if (!validEmail(email) || (gmailOnly&&!email.endsWith('@gmail.com'))) return {status:400,error:gmailOnly?'Use um endereço @gmail.com válido.':'Informe um e-mail válido.'};
             const blocked = await limit(req,'verification',email);
             if (blocked) return blocked;
             const now = Date.now();
@@ -241,9 +246,9 @@ function buildAuth(store, mailer) {
             const token = randomBytes(32).toString('base64url');
             const digest = hashToken(token);
             await store.expireVerifications.run(now);
-            const reserved = await store.saveVerification.get(email,digest,now+verificationLifetime,now,now-verificationCooldown);
+            const reserved = await store.saveVerification.get(email,digest,now+verificationLifetime,now,Number(teacher),now-verificationCooldown);
             if (reserved) {
-                try { await mailer.send(email,token); }
+                try { await mailer.send(email,token,teacher); }
                 catch {
                     await store.removeVerification.run(digest);
                     console.error('Não foi possível enviar a confirmação de e-mail.');
@@ -253,13 +258,13 @@ function buildAuth(store, mailer) {
             return {status:202};
         },
         async register(req, body) {
-            if (!requireVerifiedEmail && body.verificationToken===undefined) return createAccount(body,'student',req);
+            if (!requireVerifiedEmail && body.verificationToken===undefined) return createAccount(body,'student',req,undefined,body.role==='teacher');
             const token = body.verificationToken;
             if (typeof token!=='string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return invalidVerification;
             const digest = hashToken(token);
             const verified = await store.findVerification.get(digest,Date.now());
             if (!verified) return invalidVerification;
-            return createAccount(body,'student',req,{email:verified.email,digest});
+            return createAccount(body,'student',req,{email:verified.email,digest},Boolean(verified.teacher_signup));
         },
         async requestReset(req, body) {
             if (!mailer?.available || !mailer.sendReset) return {status:503,error:'A recuperação por e-mail está indisponível.'};
@@ -275,7 +280,7 @@ function buildAuth(store, mailer) {
                 const digest=hashToken(token);
                 await store.expireResets.run(now);
                 const reserved=await store.reserveReset.get(account.id,digest,now+verificationLifetime,now,now-verificationCooldown);
-                if (reserved) void Promise.resolve().then(()=>mailer.sendReset(email,token,account.role)).catch(async()=>{
+                if (reserved) void Promise.resolve().then(()=>mailer.sendReset(email,token,account.teacher_enabled?'teacher':account.role)).catch(async()=>{
                     console.error('Não foi possível enviar o e-mail de recuperação.');
                     await store.removeReset.run(digest);
                 }).catch(()=>console.error('Não foi possível limpar o link de recuperação.'));
@@ -291,7 +296,7 @@ function buildAuth(store, mailer) {
             const now=Date.now();
             const allowed=await store.hit.get('email-login:address:'+hashToken(email),now+2*verificationLifetime,4);
             const account=await store.accountId.get(email);
-            if(allowed&&account?.role==='student'&&account.email_verified_at) {
+            if(allowed&&account?.role==='student'&&!account.teacher_enabled&&account.email_verified_at) {
                 const token=randomBytes(32).toString('base64url'),digest=hashToken(token);
                 await store.expireLoginLinks.run(now);
                 const reserved=await store.reserveLoginLink.get(account.id,digest,now+verificationLifetime,now,now-verificationCooldown);
@@ -342,7 +347,7 @@ function buildAuth(store, mailer) {
             if (blocked) return blocked;
             const user = await store.findUser.get(email);
             const hash = await hashPassword(password, user?.password_salt ?? dummySalt);
-            if (!user || !timingSafeEqual(hash, Buffer.from(user.password_hash)) || user.role!==role) {
+            if (!user || !timingSafeEqual(hash, Buffer.from(user.password_hash)) || user.role!==role || Boolean(user.teacher_enabled)!==teacher) {
                 if(role==='manager') await store.record('manager-login-failed',null,user?.role==='manager'?user.id:null);
                 return invalidCredentials;
             }

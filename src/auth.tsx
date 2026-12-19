@@ -8,6 +8,7 @@ import { StudyGlobe } from './design/study-globe';
 import { AccessGlass } from './design/access-glass';
 import { AuthDots, AuthLoadingBar } from './design/auth-loader';
 import { AccountAvatar, ProfileDialog } from './profile';
+import { AppearanceMenu, useAppearance } from './appearance';
 import './auth.css';
 
 export type Account = { id: string; name: string; email: string; role: 'student' | 'manager'; avatarIcon?:string; avatar?:string; teacherEnabled?:boolean; teacherMode?:boolean };
@@ -21,6 +22,7 @@ const managerHome = '#/gerente/painel';
 const teacherLogin = '#/professor/entrar';
 const teacherHome = '#/professor';
 const isTeacherLogin=(hash:string)=>hash.split('?')[0]===teacherLogin;
+const isTeacherEntry=(hash:string)=>isTeacherLogin(hash)||new URLSearchParams(hash.split('?')[1]).get('perfil')==='professor';
 const recoveryPath = '#/recuperar-senha';
 const emailPath = '#/acesso-email';
 const isManagerPath = () => /^#\/gerente(?:\/|$)/.test(location.hash);
@@ -44,6 +46,7 @@ function notifyOtherTabs() {
 export function SessionGate({ children }: {
   children: (account?: Account, logout?: () => Promise<void>, onProfile?: (account:Account)=>void) => ReactNode;
 }) {
+  const {t}=useAppearance();
   const [screen, setScreen] = useState<Screen>('checking');
   const [user, setUser] = useState<Account | null>(null);
   const [version, setVersion] = useState(0);
@@ -53,18 +56,19 @@ export function SessionGate({ children }: {
   const [emailLogin,setEmailLogin]=useState(false);
   const [googleLogin,setGoogleLogin]=useState(false);
   const register = isSignup(entry);
-  const manager = entry === managerLogin, teacher=isTeacherLogin(entry);
+  const manager = entry === managerLogin, teacher=isTeacherEntry(entry);
 
   useEffect(() => {
     if (localEdition) return;
     let current = true;
     api<SessionResponse>('auth/session').then(session => {
       if (!current) return;
-      if (isRecovery(location.hash)||isEmailAccess(location.hash)||isTeacherLogin(location.hash)) setEntry(location.hash);
+      if (isRecovery(location.hash)||(!session.user&&(isEmailAccess(location.hash)||isTeacherLogin(location.hash)))) setEntry(location.hash);
       else if (session.user) {
+        setEntry(studentLogin);
         if (session.user.role==='manager') replaceHash(managerHome);
         else if (session.user.teacherMode) replaceHash(teacherHome);
-        else if (location.hash===teacherHome) { replaceHash(teacherLogin);setEntry(teacherLogin); }
+        else if (location.hash===teacherHome||isTeacherLogin(location.hash)) { replaceHash(privateHome);setEntry(studentLogin); }
         else if (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin) replaceHash(privateHome);
       } else {
         const target = authPath();
@@ -90,13 +94,13 @@ export function SessionGate({ children }: {
       setUser(null);
     };
     const switchRoute = () => {
-      if (isRecovery(location.hash)||isEmailAccess(location.hash)||isTeacherLogin(location.hash)) { setEntry(location.hash);return; }
+      if (isRecovery(location.hash)||(!user&&(isEmailAccess(location.hash)||isTeacherLogin(location.hash)))) { setEntry(location.hash);return; }
       if (user) {
         if (user.role==='manager' && location.hash!==managerHome) replaceHash(managerHome);
         else if (user.teacherMode && location.hash!==teacherHome) replaceHash(teacherHome);
-        else if (!user.teacherMode && location.hash===teacherHome) {replaceHash(teacherLogin);setEntry(teacherLogin);return;}
+        else if (!user.teacherMode && (location.hash===teacherHome||isTeacherLogin(location.hash))) {location.hash=privateHome;setEntry(studentLogin);return;}
         else if (user.role==='student' && (isManagerPath() || isSignup(location.hash) || location.hash===studentLogin)) location.hash = privateHome;
-        setEntry(authPath());
+        setEntry(studentLogin);
       } else {
         const target = authPath();
         if (location.hash !== target) replaceHash(target);
@@ -144,11 +148,11 @@ export function SessionGate({ children }: {
   }, [user]);
 
   if (localEdition) return children();
-  if (screen !== 'ready') return <main className="auth-check" aria-busy={screen==='checking'}>
+  if (screen !== 'ready') return <main className={'auth-check'+(screen==='checking'?' auth-zip':'')} aria-busy={screen==='checking'}>
     <div className="auth-check-card">
     <Brand/>
     {screen === 'checking'
-      ? <><AuthLoadingBar/><p role="status">Verificando sua sessão…</p></>
+      ? <><AuthLoadingBar/><p role="status">{t('Verificando sua sessão…','Checking your session…')}</p></>
       : <><p role="alert">Não foi possível verificar sua sessão.</p><button className="btn" type="button" onClick={() => {
         setScreen('checking');
         setVersion(current => current + 1);
@@ -170,7 +174,7 @@ export function SessionGate({ children }: {
     notifyOtherTabs();
   }
 
-  if (!user || isRecovery(entry) || isEmailAccess(entry) || teacher) return <AuthPage entry={entry} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
+  if (!user || isRecovery(entry)) return <AuthPage entry={entry} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
     emailLogin={emailLogin} googleLogin={googleLogin} onSubmit={login} onRecovered={()=>{setUser(null);notifyOtherTabs();}} onEmailLogin={async token=>{
       const {user}=await api<{user:Account}>('auth/loginLink',{token});
       replaceHash(privateHome);setEntry(studentLogin);setUser(user);notifyOtherTabs();
@@ -184,13 +188,14 @@ function Brand() {
 }
 
 function PasswordField({ name, label, newPassword }: {name: string; label: string; newPassword: boolean}) {
+  const {t}=useAppearance();
   const [visible, setVisible] = useState(false);
   return <label className="auth-field">
     {label}
     <span className="auth-password">
       <input name={name} type={visible?'text':'password'} autoComplete={newPassword?'new-password':'current-password'}
-        maxLength={128} minLength={newPassword?8:undefined} required placeholder={newPassword?'Pelo menos 8 caracteres':'Sua senha'}/>
-      <button type="button" aria-label={(visible?'Ocultar ':'Mostrar ')+label.toLowerCase()} aria-pressed={visible} onClick={() => setVisible(!visible)}>
+        maxLength={128} minLength={newPassword?8:undefined} required placeholder={newPassword?t('Pelo menos 8 caracteres','At least 8 characters'):t('Sua senha','Your password')}/>
+      <button type="button" aria-label={(visible?t('Ocultar ','Hide '):t('Mostrar ','Show '))+label.toLowerCase()} aria-pressed={visible} onClick={() => setVisible(!visible)}>
         {visible?<EyeOff size={19}/>:<Eye size={19}/>}
       </button>
     </span>
@@ -211,7 +216,7 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLog
   const byEmail=isEmailAccess(entry);
   const query=new URLSearchParams(entry.split('?')[1]??'');
   const manager=entry===managerLogin || (recovery&&query.get('gerencia')==='1');
-  const teacher=isTeacherLogin(entry);
+  const teacher=isTeacherEntry(entry);
   useEffect(()=>{
     if (lastEntry.current===entry) return;
     lastEntry.current=entry;
@@ -228,8 +233,9 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLog
         <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
       </aside>
       <section className="auth-pane" ref={formGlass} data-hero-motion aria-labelledby="auth-title">
+        <div className="auth-prefs"><AppearanceMenu/></div>
         {!recovery&&!byEmail&&<AccessGlass role={manager?'manager':teacher?'teacher':'student'} hrefs={{student:studentLogin,teacher:teacherLogin,manager:managerLogin}}/>}
-        {recovery ? <RecoveryForm key={entry} token={query.get('token')} manager={manager} onRecovered={onRecovered}/>
+        {recovery ? <RecoveryForm key={entry} token={query.get('token')} manager={manager} teacher={teacher} onRecovered={onRecovered}/>
           : byEmail ? <EmailAccessForm key={entry} token={query.get('token')} onLogin={onEmailLogin}/>
           : <AuthForm key={entry} register={isSignup(entry)} manager={manager} teacher={teacher} googleLogin={googleLogin} googleFailed={query.get('google')==='failed'} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
             emailLogin={emailLogin} token={isSignup(entry) ? query.get('confirmar') : null} onSubmit={onSubmit}/>}
@@ -242,15 +248,16 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLog
 function AuthForm({register,manager,teacher,googleLogin,googleFailed,emailVerification,passwordRecovery,emailLogin,token,onSubmit}: {
   register:boolean; manager:boolean; teacher:boolean; googleLogin:boolean; googleFailed:boolean; emailVerification:boolean; passwordRecovery:boolean; emailLogin:boolean; token:string|null; onSubmit:AuthSubmit;
 }) {
+  const {t}=useAppearance();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [sent,setSent]=useState(false);
   const inFlight=useRef(false);
   const requestEmail=register && emailVerification && token===null;
-  const title=sent?'Confira sua caixa de entrada':token!==null?'Crie sua senha':register?'Crie sua conta':manager?'Acesso de gerente':teacher?'Entre como professor':'Entre como aluno';
-  const description=sent?'Se o endereço puder ser cadastrado, você receberá um link para continuar. Confira também o spam.':
-    requestEmail?'Informe seu e-mail para receber um link de confirmação.':token!==null?'Escolha seu nome e sua senha para concluir o cadastro.':
-    register?'Comece a estudar e acompanhe seu progresso.':manager?'Consulte as contas e as sessões do Estudyng.':teacher?'Prepare aulas, avaliações e jogos para compartilhar com a turma.':'Retome seus estudos de onde parou.';
+  const title=sent?t('Confira sua caixa de entrada','Check your inbox'):token!==null?t('Crie sua senha','Create your password'):register?(teacher?t('Cadastro de professor','Create a teacher account'):t('Cadastro de aluno','Create a student account')):manager?t('Acesso de gerente','Manager sign-in'):teacher?t('Entre como professor','Teacher sign-in'):t('Entre como aluno','Student sign-in');
+  const description=sent?t('Confira sua caixa de entrada e o spam. Se o Gmail puder ser cadastrado, enviaremos o link.','Check your inbox and spam folder. If your Gmail is eligible, we will send a link.'):
+    requestEmail?t('Informe seu Gmail para receber um link de confirmação.','Enter your Gmail address to receive a confirmation link.'):token!==null?t('Escolha seu nome e sua senha para concluir o cadastro.','Choose a name and password to finish signing up.'):
+    register?t('Use seu Gmail para criar a conta.','Use your Gmail address to create an account.'):manager?t('Consulte as contas e a saúde do Estudyng.','Review accounts and system health.'):teacher?t('Prepare aulas e avaliações para sua turma.','Prepare lessons and assessments for your class.'):t('Retome seus estudos de onde parou.','Pick up where you left off.');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -265,7 +272,7 @@ function AuthForm({register,manager,teacher,googleLogin,googleFailed,emailVerifi
     setBusy(true);
     try {
       if (requestEmail) {
-        await api('auth/requestEmail',{email:values.email});
+        await api('auth/requestEmail',{email:values.email,role:teacher?'teacher':'student'});
         setSent(true);
       } else await onSubmit(token===null?values:{...values,verificationToken:token});
     }
@@ -280,25 +287,25 @@ function AuthForm({register,manager,teacher,googleLogin,googleFailed,emailVerifi
         {sent ? <button className="auth-resend" type="button" onClick={()=>setSent(false)}>Usar outro e-mail ou reenviar</button> :
         <form className="auth-form" onSubmit={submit} aria-busy={busy}>
           <fieldset disabled={busy}>
-            {register&&!requestEmail&&<label className="auth-field">Nome<input name="name" autoComplete="name" minLength={2} maxLength={80} required placeholder="Seu nome"/></label>}
-            {token===null&&<label className="auth-field">E-mail<input name="email" type="email" autoComplete="email" maxLength={254} required placeholder="voce@exemplo.com"/></label>}
-            {!requestEmail&&<PasswordField name="password" label="Senha" newPassword={register}/>}
-            {!register&&passwordRecovery&&<a className="auth-forgot" href={recoveryPath+(manager?'?gerencia=1':'')}>Esqueci minha senha</a>}
-            {register&&!requestEmail&&<PasswordField name="confirmation" label="Confirmar senha" newPassword/>}
+            {register&&!requestEmail&&<label className="auth-field">{t('Nome','Name')}<input name="name" autoComplete="name" minLength={2} maxLength={80} required placeholder={t('Seu nome','Your name')}/></label>}
+            {token===null&&<label className="auth-field">{t('E-mail','Email')}<input name="email" type="email" autoComplete="email" maxLength={254} required placeholder={manager?'gerente@exemplo.com':'voce@gmail.com'}/></label>}
+            {!requestEmail&&<PasswordField name="password" label={t('Senha','Password')} newPassword={register}/>}
+            {!register&&passwordRecovery&&<a className="auth-forgot" href={recoveryPath+(manager?'?gerencia=1':teacher?'?perfil=professor':'')}>{t('Esqueci minha senha','Forgot my password')}</a>}
+            {register&&!requestEmail&&<PasswordField name="confirmation" label={t('Confirmar senha','Confirm password')} newPassword/>}
             {error&&<p className="auth-error" role="alert">{error}</p>}
             <button className="auth-submit" type="submit">
-              {busy?<><AuthDots/> {requestEmail?'Enviando confirmação…':register?'Criando conta…':'Entrando…'}</>
-                :<>{requestEmail?'Enviar confirmação':register?'Criar conta':'Entrar'} <ArrowRight size={18}/></>}
+              {busy?<><AuthDots/> {requestEmail?t('Enviando confirmação…','Sending confirmation…'):register?t('Criando conta…','Creating account…'):t('Entrando…','Signing in…')}</>
+                :<>{requestEmail?t('Enviar confirmação','Send confirmation'):register?t('Criar conta','Create account'):t('Entrar','Sign in')} <ArrowRight size={18}/></>}
             </button>
           </fieldset>
         </form>}
         {!manager&&googleLogin&&!sent&&token===null&&<a className="auth-google" href={'/api/auth/google'+(teacher?'?access=teacher':'')}>
-          <GoogleLogo/> Continuar com Google</a>}
-        {!register&&!manager&&!teacher&&emailLogin&&<a href={emailPath} className="auth-email-link btn">Entrar com link por e-mail <ArrowRight size={16}/></a>}
+          <GoogleLogo/> {t('Continuar com Google','Continue with Google')}</a>}
+        {!register&&!manager&&!teacher&&emailLogin&&<a href={emailPath} className="auth-email-link btn">{t('Entrar com link por e-mail','Sign in with an email link')} <ArrowRight size={16}/></a>}
         {token!==null&&<p className="auth-switch"><a href={studentSignup}>Solicitar outro link</a></p>}
-        {!manager&&<p className="auth-switch">{register?'Já tem conta?':'Ainda não tem conta?'}{' '}
+        {!manager&&<p className="auth-switch">{register?t('Já tem conta?','Already have an account?'):t('Ainda não tem conta?','Need an account?')}{' '}
           {busy ? <span>{register?'Entrar':'Criar conta'}</span>
-            : <a href={register?'#/entrar':'#/cadastro'}>{register?'Entrar':'Criar conta'}</a>}
+            : <a href={register?(teacher?teacherLogin:studentLogin):studentSignup+(teacher?'?perfil=professor':'')}>{register?t('Entrar','Sign in'):t('Criar conta','Create account')}</a>}
         </p>}
       </div>;
 }
@@ -336,12 +343,12 @@ function EmailAccessForm({token,onLogin}:{token:string|null;onLogin:(token:strin
   </div>;
 }
 
-function RecoveryForm({token,manager,onRecovered}: {token:string|null;manager:boolean;onRecovered:()=>void}) {
+function RecoveryForm({token,manager,teacher,onRecovered}: {token:string|null;manager:boolean;teacher:boolean;onRecovered:()=>void}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [done,setDone]=useState(false);
-  const loginHref=manager?managerLogin:studentLogin;
-  const requestHref=recoveryPath+(manager?'?gerencia=1':'');
+  const loginHref=manager?managerLogin:teacher?teacherLogin:studentLogin;
+  const requestHref=recoveryPath+(manager?'?gerencia=1':teacher?'?perfil=professor':'');
 
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();

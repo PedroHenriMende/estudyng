@@ -1,12 +1,14 @@
 import { useRef } from 'react';
 import { GraduationCap, Presentation, ShieldCheck } from 'lucide-react';
+import { useAppearance } from '../appearance';
 
 type Gesture = { id:number; start:number; dragging:boolean };
 
 type AccessRole='student'|'teacher'|'manager';
-const links=[['student','Aluno',GraduationCap],['teacher','Professor',Presentation],['manager','Gerente',ShieldCheck]] as const;
+const links=[['student','Aluno','Student',GraduationCap],['teacher','Professor','Teacher',Presentation],['manager','Gerente','Manager',ShieldCheck]] as const;
 
 export function AccessGlass({role,hrefs}:{role:AccessRole;hrefs:Record<AccessRole,string>}) {
+  const {t}=useAppearance();
   const gesture=useRef<Gesture|null>(null);
   const suppressClick=useRef(false);
   const target=(nav:HTMLElement,x:number)=>{
@@ -59,6 +61,6 @@ export function AccessGlass({role,hrefs}:{role:AccessRole;hrefs:Record<AccessRol
       suppressClick.current=false;
     }}>
     <span className="auth-entry-lens" aria-hidden="true"/>
-    {links.map(([id,label,Icon])=><a key={id} href={hrefs[id]} aria-current={role===id?'page':undefined}><Icon size={21} strokeWidth={1.9} aria-hidden="true"/>{label}</a>)}
+    {links.map(([id,pt,en,Icon])=><a key={id} href={hrefs[id]} aria-current={role===id?'page':undefined}><Icon size={21} strokeWidth={1.9} aria-hidden="true"/>{t(pt,en)}</a>)}
   </nav>;
 }

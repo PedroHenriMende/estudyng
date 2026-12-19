@@ -32,15 +32,21 @@ const privatePage = /^\/(?:dashboard|java|trilhas|exercicios|uml|ide|papel|simul
 function validateStudyItem(kind, item) {
     if (!item || typeof item.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(item.id) ||
         typeof item.title !== 'string' || !item.title.trim() || item.title.length > 100) return false;
+    if (kind==='games') return Array.isArray(item.rows) && item.rows.length>=2 && item.rows.length<=20 &&
+        item.rows.every(row=>row && Array.isArray(row.values) && row.values.every(value=>typeof value==='string'&&value.trim()&&value.length<=240) &&
+            (item.kind==='memory'?row.values.length===2:item.kind==='quiz'&&row.values.length===5&&Number.isInteger(row.correct)&&row.correct>=0&&row.correct<4));
     if (kind==='materials') return ['slides','guide','video','exam','quiz','game'].includes(item.kind) &&
-        Array.isArray(item.sections)&&item.sections.length<=8&&item.sections.every(section=>typeof section?.title==='string'&&typeof section.body==='string') &&
+        Array.isArray(item.sections)&&item.sections.length<=20&&item.sections.every(section=>typeof section?.title==='string'&&section.title.length<=160&&typeof section.body==='string'&&section.body.length<=5000&&
+            (section.layout===undefined||['intro','example','exercise','code'].includes(section.layout))&&
+            (section.image===undefined||typeof section.image==='string'&&section.image.length<=900&&/^https:\/\//.test(section.image))) &&
         (item.questions===undefined||(Array.isArray(item.questions)&&item.questions.length<=10&&item.questions.every(question=>
             typeof question?.prompt==='string'&&typeof question.feedback==='string'&&Array.isArray(question.options)&&question.options.every(option=>typeof option==='string')&&Number.isInteger(question.correct)))) &&
         (item.kind!=='game'||(item.questions?.length>0&&item.questions.every(question=>question.options.length>=2&&question.options.length<=6&&question.correct>=0&&question.correct<question.options.length)));
     if (kind === 'projects') return typeof item.goal === 'string' && item.goal.length <= 300 &&
         Array.isArray(item.steps) && item.steps.length <= 30 &&
         item.steps.every(step=>step && typeof step.id === 'string' && typeof step.done === 'boolean' &&
-            typeof step.title === 'string' && step.title.length <= 140);
+            typeof step.title === 'string' && step.title.length <= 140 &&
+            (step.activity===undefined||typeof step.activity==='string'&&step.activity.length<=2000));
     return Array.isArray(item.messages) && item.messages.length <= 160 && item.messages.every(message=>
         message && ['user','assistant'].includes(message.role) && typeof message.text === 'string' &&
         (!message.research || (Array.isArray(message.research.results) && message.research.results.every(result=>
@@ -101,7 +107,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail|requestReset|resetPassword|requestLoginLink|loginLink)$/)?.[1];
                 const profile = path==='/api/auth/profile' && req.method==='POST';
                 const managerRoute=path.startsWith('/api/manager/');
-                const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects|materials)$/)?.[1];
+                const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects|materials|games)$/)?.[1];
                 let user;
                 if (!authAction) {
                     user = await auth.user(req);
@@ -113,10 +119,13 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                         if (path==='/api/manager/audit') return json(res,200,await auth.managerAudit(page));
                         if (path==='/api/manager/health') return json(res,200,{
                             database:await auth.databaseHealth(),provider:studyProvider(),brevo:auth.passwordRecovery,
-                            browserJava:process.env.ESTUDYNG_JAVA_DISABLED==='1',checkedAt:Date.now()
+                            browserJava:process.env.ESTUDYNG_JAVA_DISABLED==='1',google:Boolean(google),checkedAt:Date.now(),
+                            server:{uptimeSeconds:Math.floor(process.uptime()),memoryBytes:process.memoryUsage().rss}
                         });
                     }
                     if (user.role==='manager' && !profile && !managerRoute) return json(res,403,{error:'O perfil de gerente tem acesso apenas ao painel da gerência.'});
+                    if (user.teacherMode && !profile && !['/api/class-game/share','/api/study/material','/api/study/workspace/materials'].includes(path))
+                        return json(res,403,{error:'Recurso exclusivo da área do aluno.'});
                 }
                 if (path==='/api/exercises' && req.method==='GET') return json(res,200,publicCatalog);
                 if (path==='/api/study/status' && req.method==='GET') return json(res,200,await studyStatus());
@@ -227,6 +236,8 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 let target;
                 if (user?.role==='manager') target='/gerente/painel';
                 else if (managerPage) target=user?'/dashboard':'/gerente/entrar';
+                else if (user?.teacherMode) target='/professor';
+                else if (user && /^\/professor(?:\/|$)/.test(path)) target='/dashboard';
                 else target=user || ['/cadastro','/professor/entrar'].includes(path)?path.replace(/\/$/,''):path==='/professor'?'/professor/entrar':'/entrar';
                 return res.writeHead(302,{Location:'/#'+target,'Cache-Control':'no-store'}).end();
             }

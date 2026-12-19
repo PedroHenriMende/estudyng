@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { ArrowDown, ArrowUpRight, BookOpen, Gamepad2, Layers3, MessageCircle } from 'lucide-react';
 import './immersive-study.css';
+import { useAppearance } from '../appearance';
 
 const CONTENT={
   title:'O que vamos estudar hoje?',
@@ -19,6 +20,7 @@ function ease(value:number) {
 }
 
 export function ImmersiveStudy() {
+  const {reduced}=useAppearance();
   const section=useRef<HTMLElement>(null);
   const panel=useRef<HTMLDivElement>(null);
 
@@ -49,14 +51,14 @@ export function ImmersiveStudy() {
     const headerObserver=topbar&&typeof ResizeObserver!=='undefined'?new ResizeObserver(sizeHeader):null;
     if(topbar)headerObserver?.observe(topbar);
     const sync=()=>{
-      if(!motion.matches) {
+      if(reduced||!motion.matches) {
         root.removeAttribute('data-motion');
         root.removeAttribute('data-chapter');
         for(const property of ['--book-open','--book-turn','--book-travel','--book-read'])root.style.removeProperty(property);
         cancelAnimationFrame(frame);frame=0;
       } else {root.dataset.motion='yes';queue();}
     };
-    const onScroll=()=>{if(motion.matches)queue();};
+    const onScroll=()=>{if(!reduced&&motion.matches)queue();};
     motion.addEventListener('change',sync);
     window.addEventListener('scroll',onScroll,{passive:true});
     window.addEventListener('resize',sizeHeader);
@@ -69,7 +71,7 @@ export function ImmersiveStudy() {
       window.removeEventListener('resize',sizeHeader);
       headerObserver?.disconnect();
     };
-  },[]);
+  },[reduced]);
 
   return <section className="immersive-study" aria-labelledby="immersive-study-title" ref={section}>
     <div className="immersive-panel" ref={panel}>

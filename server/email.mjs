@@ -25,13 +25,13 @@ export function verificationMailer(env = process.env) {
     }
     return {
         available:true,
-        send(email,token) {
+        send(email,token,teacher=false) {
             return deliver(email,'Confirme seu e-mail no Estudyng','Abra este link para confirmar seu e-mail e escolher sua senha no Estudyng:',
-                origin + '/#/cadastro?confirmar=' + token);
+                origin + '/#/cadastro?confirmar=' + token + (teacher?'&perfil=professor':''));
         },
         sendReset(email,token,role) {
             return deliver(email,'Redefina sua senha do Estudyng','Abra este link para escolher uma nova senha para sua conta:',
-                origin + '/#/recuperar-senha?token=' + token + (role==='manager'?'&gerencia=1':''));
+                origin + '/#/recuperar-senha?token=' + token + (role==='manager'?'&gerencia=1':role==='teacher'?'&perfil=professor':''));
         },
         sendLogin(email,token) {
             return deliver(email,'Seu link para entrar no Estudyng','Abra este link e confirme para entrar em sua conta:',

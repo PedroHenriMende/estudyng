@@ -64,6 +64,7 @@ export function StudyProjects({ projects, selected, onSelect, onSave, onStudy, o
         <label><input type="checkbox" checked={step.done} disabled={disabled} onChange={event=>onSave({...project,
           steps:project.steps.map(item=>item.id===step.id?{...item,done:event.target.checked}:item)})}/>{step.title}</label>
         <button type="button" disabled={disabled} title="Estudar etapa" aria-label={'Estudar '+step.title} onClick={()=>onStudy(step.title)}><ArrowUpRight size={15}/></button>
+        {step.activity&&<details><summary>Atividade</summary><p>{step.activity}</p></details>}
       </li>)}</ul>
       {project.steps.length < 30 && <form className="project-form project-add-step" onSubmit={addStep}>
         <input name="step" maxLength={140} aria-label="Nome da nova etapa" required placeholder="Próxima etapa da trilha"/>

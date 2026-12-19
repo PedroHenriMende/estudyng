@@ -1,0 +1,55 @@
+:root {--identity-accent:#d9fa76;--identity-dark:#14291e;--identity-mid:#385642;--identity-halo:#92bb70;--identity-ink:#192719}
+:root[data-palette=sage] {--identity-accent:#bfe7cf;--identity-dark:#152e29;--identity-mid:#345851;--identity-halo:#76b9ab}
+:root[data-palette=ruby] {--identity-accent:#ffadab;--identity-dark:#391a24;--identity-mid:#6c3546;--identity-halo:#bb687e;--identity-ink:#31131c}
+:root[data-palette=ruby][data-theme=light] {--bg:#faf2f3;--panel:#fff9fa;--edge:#e9ccd4;--primary:#aa4662;--blue:#8f3651;--muted:#76545d}
+:root[data-palette=sage][data-theme=light] {--bg:#eef6f2;--panel:#fbfffd;--edge:#c9ded5;--primary:#427c68;--blue:#376a5c}
+:root[data-palette=ruby] .auth-page {background:#f9eff2}
+:root[data-palette=sage] .auth-page {background:#edf5ef}
+:root[data-palette=ruby] .auth-pane {background:#fff7fa;border-color:#e6c7cf}
+:root[data-palette=sage] .auth-pane {background:#f6fffa;border-color:#bdd6c9}
+:root[data-palette] .auth-visual {background:radial-gradient(ellipse at 81% 47%,var(--identity-mid),transparent 64%),var(--identity-dark)}
+:root[data-palette] :is(.brand-icon,.auth-brand>span,.auth-submit,.studio-start) {background:var(--identity-accent);color:var(--identity-ink)}
+:root[data-palette] :is(.immersive-panel,.study-orbit,.learning-arcade) {background-color:var(--identity-dark)}
+:root[data-palette=ruby] :is(.immersive-scene,.immersive-cover-face,.orbit-stage,.auth-aurora) {filter:hue-rotate(241deg)}
+:root[data-palette=sage] :is(.immersive-scene,.immersive-cover-face,.orbit-stage,.auth-aurora) {filter:hue-rotate(28deg)}
+:root[data-motion=off] *, :root[data-motion=off] *::before, :root[data-motion=off] *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+:root[data-motion=off] .auth-loader-track i {animation:none!important;clip-path:inset(0 40% 0 0 round 10px)}
+.appearance-menu {position:relative;color:var(--text,#243128);z-index:12}
+.appearance-menu summary {min-height:42px;display:flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--edge,#bdccba);border-radius:10px;background:var(--panel,#fff);cursor:pointer;font-size:.82rem;white-space:nowrap}
+.appearance-menu summary::-webkit-details-marker {display:none}
+.appearance-options {position:absolute;z-index:30;right:0;top:calc(100% + 6px);width:min(240px,calc(100vw - 32px));padding:13px;border-radius:12px;border:1px solid var(--edge,#bdccba);background:var(--panel,#fff);box-shadow:0 12px 28px #14291e25;display:grid;gap:10px}
+.appearance-options label {display:grid;gap:4px;font-size:.88rem}
+.appearance-options label:first-child {display:flex;gap:7px;align-items:center}
+.appearance-options select {width:100%;min-height:39px}
+.auth-prefs {display:flex;justify-content:flex-end;margin-bottom:12px}
+@media(max-width:530px){.top-actions .appearance-menu summary span{display:none}}
+.auth-zip {isolation:isolate;position:relative;overflow:hidden}
+.auth-zip::before,.auth-zip::after {content:'';position:absolute;inset:-40%;z-index:-1;pointer-events:none;rotate:-21deg}
+.auth-zip::before {background:repeating-linear-gradient(115deg,transparent 0 3px,#a9cca128 4px 5px),linear-gradient(90deg,#12271f 47%,transparent 47%);animation:zip-left 1.15s ease-out both}
+.auth-zip::after {background:repeating-linear-gradient(65deg,transparent 0 6px,#a6c69355 6px 8px),linear-gradient(90deg,transparent 52%,#233d2c 52%);border-inline-end:1px solid #cae299;animation:zip-right 1.15s ease-out both}
+@keyframes zip-left {from{translate:11% 0}to{translate:-22% 0}}
+@keyframes zip-right {from{translate:-12% 0}to{translate:24% 0}}
+:root[data-motion=off] .auth-zip::before,:root[data-motion=off] .auth-zip::after {display:none}
+.teacher-corridor {display:grid;align-content:center;justify-items:start;gap:16px;min-height:clamp(220px,38vw,390px);isolation:isolate;overflow:hidden;position:relative;padding:clamp(16px,5vw,56px);margin-bottom:20px;border-radius:23px;color:#f2faef;background:radial-gradient(ellipse at 76% 50%,var(--identity-mid),var(--identity-dark) 70%);perspective:800px}
+.teacher-corridor h1 {font-size:clamp(30px,5vw,68px);letter-spacing:-.06em;max-width:14ch;line-height:1}
+.teacher-corridor>div {pointer-events:none;position:absolute;z-index:-1;width:70%;height:145%;right:0;top:-17%;background:repeating-linear-gradient(90deg,transparent 0 32px,#cbf1ba3a 33px 34px),repeating-linear-gradient(0deg,transparent 0 38px,#cbf1ba3a 39px 40px);transform:rotateY(-42deg) rotateX(14deg);mask-image:radial-gradient(ellipse,#000,transparent 70%)}
+.teacher-corridor:hover>div,.teacher-corridor:focus-within>div {transform:rotateY(-28deg) rotateX(8deg) translateZ(35px);transition:transform .5s ease}
+#materiais-professor {scroll-margin-top:140px}
+.robot-walker:not([data-open=true]) {animation:robot-roam 25s ease-in-out infinite}
+.robot-walker .robot-avatar {position:relative;border-radius:45% 45% 35% 35%;background:var(--identity-accent);color:var(--identity-ink)}
+.robot-feet {pointer-events:none;position:absolute;bottom:-4px;left:22%;right:22%;display:flex;justify-content:space-between}
+.robot-feet i {width:9px;height:8px;border-radius:4px;background:var(--identity-mid);animation:robot-step .5s ease-in-out infinite alternate}
+.robot-feet i+i {animation-direction:alternate-reverse}
+.robot-walker:hover,.robot-walker:focus-within {animation-play-state:paused}
+@keyframes robot-roam {0%,12%,100%{translate:0 0} 38%,58%{translate:clamp(-130px,-26vw,-62px) 0} 80%{translate:clamp(-56px,-11vw,-28px) 0}}
+@keyframes robot-step {from{translate:0 -3px}to{translate:0 2px}}
+@media(prefers-reduced-motion:reduce){.robot-walker,.robot-feet i,.auth-zip::before,.auth-zip::after {animation:none!important}}
+.teacher-corridor>div {transform-style:preserve-3d}
+.teacher-corridor i {position:absolute;inset:14% 12%;border:1px solid #caefc569;transform:translateZ(20px)}
+.teacher-corridor i:nth-child(2){transform:translateZ(-70px)}
+.teacher-corridor i:nth-child(3){transform:translateZ(-165px)}
+.teacher-corridor i:nth-child(4){transform:translateZ(-260px)}
+:root[data-motion=off] .teacher-corridor:is(:hover,:focus-within)>div {transform:rotateY(-42deg) rotateX(14deg)}
+.auth-pane {box-shadow:0 14px 36px #12271714}
+.auth-visual p {font-size:clamp(30px,4.2vw,55px);line-height:1.04}
+@media(max-width:720px){.auth-visual p{font-size:21px}}

@@ -6,6 +6,7 @@ import type { Account } from './auth';
 import { dateTime, ManagerAudit, ManagerHealth, ManagerPages, StudentActionDialog } from './manager-ops';
 import type { AccountAction } from './manager-ops';
 import './manager.css';
+import { AppearanceMenu } from './appearance';
 
 type Profile = Omit<Account,'teacherEnabled'> & { teacherEnabled:boolean;createdAt: number; sessions: number; lastSeenAt: number | null; online: boolean };
 type Dashboard = {
@@ -65,7 +66,7 @@ export function ManagerDashboard({accountMenu}:{accountMenu:ReactNode}) {
       <div className="topbar-inner manager-topbar">
         <a className="brand" href="#/gerente/painel"><span className="brand-icon"><BookOpen size={20}/></span><b>estudyng<span>.</span></b></a>
         <span className="manager-nav-label"><ShieldCheck size={16}/> Gerência</span>
-        <div className="top-actions">{accountMenu}</div>
+        <div className="top-actions"><AppearanceMenu/>{accountMenu}</div>
       </div>
     </header>
     <main className="content manager-content">
@@ -104,7 +105,7 @@ export function ManagerDashboard({accountMenu}:{accountMenu:ReactNode}) {
               <thead><tr><th scope="col">Perfil</th><th scope="col">Tipo</th><th scope="col">Status</th><th scope="col">Sessões</th><th scope="col">Cadastro</th><th scope="col">Ações</th></tr></thead>
               <tbody>{data.accounts.map(profile=><tr key={profile.id}>
                 <th scope="row"><strong>{profile.name}</strong><small>{profile.email}</small></th>
-                <td>{profile.role==='manager'?'Gerente':profile.teacherEnabled?'Aluno · Professor':'Aluno'}</td>
+                <td>{profile.role==='manager'?'Gerente':profile.teacherEnabled?'Professor':'Aluno'}</td>
                 <td><span className={profile.online?'manager-online':undefined}>{profile.online?'Online':'Offline'}</span></td>
                 <td>{profile.sessions}</td>
                 <td>{dateTime.format(profile.createdAt)}</td>

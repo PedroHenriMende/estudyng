@@ -8,9 +8,8 @@ const defaultPath = fileURLToPath(new URL('../data/estudyng.sqlite', import.meta
 
 function statements(prepare) {
     const findUser = prepare('SELECT id, name, email, role, avatar_icon, avatar, teacher_enabled, email_verified_at, password_salt, password_hash FROM users WHERE email=?');
-    const accountId = prepare('SELECT id, role, email_verified_at FROM users WHERE email=?');
+    const accountId = prepare('SELECT id, role, email_verified_at, teacher_enabled FROM users WHERE email=?');
     const updateProfile = prepare('UPDATE users SET name=?, avatar_icon=?, avatar=? WHERE id=? RETURNING id, name, email, role, avatar_icon, avatar, teacher_enabled');
-    const enableTeaching = prepare("UPDATE users SET teacher_enabled=1 WHERE id=? AND role='student' RETURNING id,name,email,role,avatar_icon,avatar,teacher_enabled");
     const reserveLoginLink=prepare(`INSERT INTO login_links (user_id,token_hash,expires_at,sent_at) VALUES (?,?,?,?)
         ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at,sent_at=excluded.sent_at
         WHERE login_links.sent_at<=? RETURNING user_id`);
@@ -18,7 +17,7 @@ function statements(prepare) {
     const removeLoginLink=prepare('DELETE FROM login_links WHERE token_hash=?');
     const expireLoginLinks=prepare('DELETE FROM login_links WHERE expires_at<=?');
     const removeUserLoginLinks=prepare('DELETE FROM login_links WHERE user_id=?');
-    const loginLinkUser=prepare("SELECT id,name,email,role,avatar_icon,avatar,teacher_enabled FROM users WHERE id=? AND role='student' AND email_verified_at IS NOT NULL");
+    const loginLinkUser=prepare("SELECT id,name,email,role,avatar_icon,avatar,teacher_enabled FROM users WHERE id=? AND role='student' AND teacher_enabled=0 AND email_verified_at IS NOT NULL");
     const passwordState = prepare('SELECT id FROM users WHERE id=? AND password_hash=?');
     const updatePassword = prepare('UPDATE users SET password_salt=?, password_hash=?, email_verified_at=COALESCE(email_verified_at,?) WHERE id=?');
     const removeUserSessions = prepare('DELETE FROM sessions WHERE user_id=?');
@@ -41,16 +40,16 @@ function statements(prepare) {
     const consumeReset = prepare('DELETE FROM password_resets WHERE token_hash=? AND expires_at>? RETURNING user_id');
     const removeReset = prepare('DELETE FROM password_resets WHERE token_hash=?');
     const expireResets = prepare('DELETE FROM password_resets WHERE expires_at<=?');
-    const addUser = prepare('INSERT INTO users (id, name, email, password_salt, password_hash, created_at, role, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id, name, email, role');
-    const saveVerification = prepare('INSERT INTO email_verifications (email,token_hash,expires_at,sent_at) VALUES (?,?,?,?) ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at WHERE email_verifications.sent_at<=? RETURNING email');
-    const findVerification = prepare('SELECT email FROM email_verifications WHERE token_hash=? AND expires_at>?');
+    const addUser = prepare('INSERT INTO users (id, name, email, password_salt, password_hash, created_at, role, email_verified_at, teacher_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id, name, email, role, teacher_enabled');
+    const saveVerification = prepare('INSERT INTO email_verifications (email,token_hash,expires_at,sent_at,teacher_signup) VALUES (?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at, teacher_signup=excluded.teacher_signup WHERE email_verifications.sent_at<=? RETURNING email');
+    const findVerification = prepare('SELECT email,teacher_signup FROM email_verifications WHERE token_hash=? AND expires_at>?');
     const consumeVerification = prepare('DELETE FROM email_verifications WHERE token_hash=? AND expires_at>? RETURNING email');
     const removeVerification = prepare('DELETE FROM email_verifications WHERE token_hash=?');
     const expireVerifications = prepare('DELETE FROM email_verifications WHERE expires_at<=?');
     const expireEmptyAccounts = prepare("DELETE FROM users WHERE role='student' AND email_verified_at IS NULL AND created_at<=? AND NOT EXISTS (SELECT 1 FROM study_items WHERE user_id=users.id)");
-    const googleAccount = prepare(`INSERT INTO users (id,name,email,password_salt,password_hash,created_at,role,email_verified_at,google_subject)
-        VALUES (?,?,?,?,?,?,'student',?,?) ON CONFLICT(email) DO UPDATE SET google_subject=excluded.google_subject
-        WHERE users.role='student' AND users.email_verified_at IS NOT NULL AND (users.google_subject IS NULL OR users.google_subject=excluded.google_subject)
+    const googleAccount = prepare(`INSERT INTO users (id,name,email,password_salt,password_hash,created_at,role,email_verified_at,google_subject,teacher_enabled)
+        VALUES (?,?,?,?,?,?,'student',?,?,?) ON CONFLICT(email) DO UPDATE SET google_subject=excluded.google_subject
+        WHERE users.role='student' AND users.teacher_enabled=excluded.teacher_enabled AND users.email_verified_at IS NOT NULL AND (users.google_subject IS NULL OR users.google_subject=excluded.google_subject)
         RETURNING id,name,email,role,avatar_icon,avatar,teacher_enabled`);
     const addSession = prepare('INSERT INTO sessions (token_hash, user_id, expires_at, last_seen_at, teacher_mode) VALUES (?, ?, ?, ?, ?)');
     const removeSession = prepare('DELETE FROM sessions WHERE token_hash=?');
@@ -83,7 +82,7 @@ function statements(prepare) {
         saveVerification, findVerification, consumeVerification, removeVerification, expireVerifications, studyItems, saveStudyItem,
         accountId, updateProfile, passwordState, updatePassword, removeUserSessions, reserveReset, findReset, consumeReset, removeReset, expireResets,
         findStudent, editStudent, deleteStudent, expireDeletedEmail, audit, auditTotal, auditPage, dbSummary, matchingAccounts,
-        enableTeaching, reserveLoginLink, consumeLoginLink, removeLoginLink, expireLoginLinks, removeUserLoginLinks, loginLinkUser,
+        reserveLoginLink, consumeLoginLink, removeLoginLink, expireLoginLinks, removeUserLoginLinks, loginLinkUser,
         expireEmptyAccounts, googleAccount, addSharedGame, sharedGame, studyItem };
 }
 
@@ -156,7 +155,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
         if (version <= 5) db.exec(auditSchema + 'PRAGMA user_version=6');
         if (version <= 6) db.exec('ALTER TABLE users ADD COLUMN teacher_enabled INTEGER NOT NULL DEFAULT 0;' + loginLinkSchema + 'PRAGMA user_version=7');
         if (version <= 7) db.exec('ALTER TABLE users ADD COLUMN google_subject TEXT; CREATE UNIQUE INDEX users_google_subject ON users(google_subject); ALTER TABLE sessions ADD COLUMN teacher_mode INTEGER NOT NULL DEFAULT 0;' + sharedGameSchema + 'PRAGMA user_version=8');
-        else if (version !== 8) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 8) db.exec('ALTER TABLE email_verifications ADD COLUMN teacher_signup INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=9');
+        else if (version !== 9) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -179,12 +179,12 @@ export function sqliteAuthStore(databasePath = defaultPath) {
     function saveSession(userId, session) {
         store.removeExpired.run(session.now);
         store.addSession.run(session.digest, userId, session.expiresAt, session.now, Number(Boolean(session.teacher)));
-        if (session.teacher) store.enableTeaching.get(userId);
         if (session.previousDigest) store.removeSession.run(session.previousDigest);
     }
     return {
         ...store,
         engine:'sqlite',
+        databaseBytes:()=>db.prepare('SELECT page_count*page_size AS bytes FROM pragma_page_count(), pragma_page_size()').get().bytes,
         signInFromGoogle(fields, session) {
             return transaction(() => {
                 const user=store.googleAccount.get(...fields);
@@ -269,6 +269,7 @@ const postgresSchema = `
     ALTER TABLE sessions ADD COLUMN IF NOT EXISTS teacher_mode INTEGER NOT NULL DEFAULT 0;
     ${sharedGameSchema}
     ${verificationSchema}
+    ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS teacher_signup INTEGER NOT NULL DEFAULT 0;
     ${studySchema}
     ${resetSchema}
     ${auditSchema}
@@ -321,7 +322,6 @@ export async function postgresAuthStore(connectionString) {
     async function saveSession(store, userId, session) {
         await store.removeExpired.run(session.now);
         await store.addSession.run(session.digest, userId, session.expiresAt, session.now, Number(Boolean(session.teacher)));
-        if (session.teacher) await store.enableTeaching.get(userId);
         if (session.previousDigest) await store.removeSession.run(session.previousDigest);
     }
 
@@ -329,6 +329,7 @@ export async function postgresAuthStore(connectionString) {
     return {
         ...store,
         engine:'postgresql',
+        databaseBytes:async()=>Number((await pool.query('SELECT pg_database_size(current_database()) AS bytes')).rows[0].bytes),
         signInFromGoogle: (fields,session)=>transaction(async client=>{
             const store=postgresStatements(client);
             const user=await store.googleAccount.get(...fields);

@@ -91,7 +91,7 @@ export function ManagerAudit() {
   </section>;
 }
 
-type Health = {database:{engine:string;latencyMs:number;counts:Record<string,number>};provider:string;brevo:boolean;browserJava:boolean;checkedAt:number};
+type Health = {database:{engine:string;latencyMs:number;bytes:number|null;counts:Record<string,number>};provider:string;brevo:boolean;browserJava:boolean;checkedAt:number;google?:boolean;server?:{uptimeSeconds:number;memoryBytes:number}};
 type Probe = {checkedAt:number;ai:string;wikipedia:boolean;crossref:boolean};
 const dbLabels:Record<string,string>={users:'Usuários',sessions:'Sessões armazenadas',conversations:'Conversas salvas',projects:'Projetos e trilhas',events:'Eventos de auditoria'};
 const aiNames:Record<string,string>={cloudflare:'Cloudflare Workers AI',groq:'Groq','local-ai':'Ollama',ai:'OpenAI',library:'Biblioteca local'};
@@ -121,6 +121,8 @@ export function ManagerHealth() {
     {error&&<p className="notice error-text" role="alert">{error}</p>}
     {!health&&!error&&<p role="status">Consultando o sistema…</p>}
     {health&&<div className="manager-health-grid">
+        <article className="panel manager-health-card"><h3>Servidor</h3><p>{health.server?Math.round(health.server.uptimeSeconds/60)+' min em execução · '+Math.round(health.server.memoryBytes/1048576)+' MiB de memória':'Sem leitura do processo'}</p><p>Login Google {health.google?'configurado':'sem configuração'}. Disponibilidade externa sem monitoramento.</p></article>
+        <article className="panel manager-health-card"><h3>Armazenamento do banco</h3><p>{health.database.bytes==null?'Tamanho indisponível':(health.database.bytes/1048576).toLocaleString(undefined,{maximumFractionDigits:2})+' MiB'}</p><p>Uso medido no banco. Cota do provedor sem monitoramento.</p></article>
       <article className="panel manager-health-card"><h3><Database size={18}/> {health.database.engine==='postgresql'?'PostgreSQL':'SQLite'}</h3>
         <p className="manager-online">Conectado · {health.database.latencyMs} ms</p>
         <dl>{Object.entries(health.database.counts).map(([key,value])=><div key={key}><dt>{dbLabels[key]??key}</dt><dd>{value}</dd></div>)}</dl>

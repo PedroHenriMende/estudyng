@@ -5,10 +5,13 @@ import { api, localEdition } from './state';
 import type { StudyQuestion } from './study-types';
 import type { StudyPdf } from './study-pdf';
 import { useStudyWorkspace } from './study-workspace';
+import { SlideEditor, SlideFrame } from './slide-editor';
+import type { Slide } from './slide-editor';
+import { useAppearance } from './appearance';
 
 const formats={slides:'Apresentação',guide:'Guia de estudo',video:'Roteiro de vídeo',quiz:'Questionário',exam:'Prova',game:'Jogo para a turma'} as const;
 type Kind=keyof typeof formats;
-type Material={id:string;title:string;kind:Kind;sections:{title:string;body:string}[];questions?:StudyQuestion[]};
+type Material={id:string;title:string;kind:Kind;sections:Slide[];questions?:StudyQuestion[]};
 
 function download(material:Material, key:boolean) {
   const clean=(value:string)=>value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]??char));
@@ -74,12 +77,14 @@ async function renderVideo(material:Material,signal:AbortSignal) {
 }
 
 export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:string)=>void}) {
+  const {t}=useAppearance();
   const workspace=useStudyWorkspace<Material>('materials','estudyng.materials.v1');
   const [kind,setKind]=useState<Kind>(teacher?'exam':'slides');
   const [topic,setTopic]=useState(()=>new URLSearchParams(location.hash.split('?')[1]??'').get('tema')?.slice(0,350)??'');
   const [pdf,setPdf]=useState<StudyPdf>();
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [active,setActive]=useState<string>(),[slide,setSlide]=useState(0),[answers,setAnswers]=useState(false);
+  const [editing,setEditing]=useState<string>();
   const [shared,setShared]=useState<{id:string;url:string}>();
   const abort=useRef<AbortController>(null);
   const current=workspace.items.find(item=>item.id===active);
@@ -107,6 +112,9 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
   return <div className="material-studio">
     <header className="space-heading"><span className="space-mark">{teacher?<BookOpen/>:<Presentation/>}</span><h1>{teacher?'Estúdio do professor':'Materiais de estudo'}</h1>
       <p>{teacher?'Crie avaliações exigentes e prepare aulas a partir do conteúdo da turma.':'Transforme um tópico ou uma apostila em apresentação, guia ou roteiro.'}</p></header>
+    {teacher&&workspace.ready&&<button className="btn" onClick={()=>setEditing('new')}>{t('Criar apresentação manualmente','Create a presentation manually')}</button>}
+    {teacher&&editing&&<SlideEditor key={editing} initial={current?.kind==='slides'&&editing===current.id?{...current,kind:'slides'}:undefined}
+      onClose={()=>setEditing(undefined)} onSave={material=>{workspace.save(material);setActive(material.id);setSlide(0);setEditing(undefined);}}/>}
     {localEdition?<p className="notice">A geração de materiais com IA está disponível na edição com servidor.</p>:
       <div className="material-grid">
         <form className="panel pad material-form" onSubmit={submit}>
@@ -132,7 +140,7 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
           <section className="panel pad"><h2>Seus materiais</h2>{workspace.items.length?<ul>{workspace.items.map(item=><li key={item.id}>
             <button type="button" className="btn" aria-pressed={active===item.id} onClick={()=>{setActive(item.id);setSlide(0);setAnswers(false);}}>{item.title}</button></li>)}</ul>:<p>{workspace.ready?'Os materiais gerados aparecerão aqui.':'Carregando…'}</p>}</section>
           {current&&<article className="panel pad material-preview"><h2>{current.title}</h2>
-            {current.kind==='slides'&&current.sections[slide]?<><div className="material-slide" key={slide}><h3>{current.sections[slide].title}</h3><p>{current.sections[slide].body}</p></div>
+            {current.kind==='slides'&&current.sections[slide]?<><SlideFrame key={slide} slide={current.sections[slide]}/>
               <p className="inline wrap"><button className="btn" disabled={slide<=0} onClick={()=>setSlide(n=>n-1)} aria-label="Slide anterior"><ArrowLeft size={16}/></button>
                 {slide+1} de {current.sections.length}<button className="btn" disabled={slide>=current.sections.length-1} onClick={()=>setSlide(n=>n+1)} aria-label="Próximo slide"><ArrowRight size={16}/></button></p></>:
               current.sections.map((section,index)=><section key={index}><h3>{section.title}</h3><p>{section.body}</p></section>)}
@@ -141,6 +149,7 @@ export function MaterialStudio({teacher,onAsk}:{teacher:boolean;onAsk?:(topic:st
               {answers&&<p>{question.correct>=0&&<b>{question.options[question.correct]}. </b>}{question.feedback}</p>}</li>)}</ol>
               <button className="btn" onClick={()=>setAnswers(value=>!value)}>{answers?'Ocultar gabarito':'Ver gabarito e critérios'}</button></>}
             <div className="inline wrap"><button className="btn" onClick={()=>download(current,false)}><Download size={16}/> Baixar material</button>
+              {teacher&&current.kind==='slides'&&<button className="btn" onClick={()=>setEditing(current.id)}>{t('Editar slides','Edit slides')}</button>}
               {teacher&&current.kind==='game'&&<button className="btn primary" disabled={busy||workspace.syncing||Boolean(workspace.error)} onClick={()=>void run(async signal=>{
                 const {code}=await api<{code:string}>('class-game/share',{itemId:current.id},signal);
                 setShared({id:current.id,url:location.origin+'/#/turma/'+code});

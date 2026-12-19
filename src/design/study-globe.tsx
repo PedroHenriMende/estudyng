@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import land from './assets/earth-dots.json';
 import './study-globe.css';
+import { useAppearance } from '../appearance';
 
 const radians=Math.PI/180;
 const tilt=12*radians;
@@ -14,6 +15,7 @@ const grid=[...Array.from({length:9},(_,i)=>Array.from({length:91},(_,j)=>vector
   ...Array.from({length:12},(_,i)=>Array.from({length:46},(_,j)=>vector(i*30,j*4-90)))];
 
 export function StudyGlobe() {
+  const appearance=useAppearance();
   const ref=useRef<HTMLCanvasElement>(null);
   const angle=useRef(.65);
   const drag=useRef<number|null>(null);
@@ -78,7 +80,7 @@ export function StudyGlobe() {
     }
     function update() {
       cancelAnimationFrame(frame);last=0;
-      if(visible&&!document.hidden&&!paused&&!reduced.matches)frame=requestAnimationFrame(tick);
+      if(visible&&!document.hidden&&!paused&&!reduced.matches&&!appearance.reduced)frame=requestAnimationFrame(tick);
     }
     const resize=new ResizeObserver(draw);
     const visibility=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;update();});
@@ -89,19 +91,19 @@ export function StudyGlobe() {
       cancelAnimationFrame(frame);resize.disconnect();visibility?.disconnect();
       reduced.removeEventListener('change',update);document.removeEventListener('visibilitychange',update);
     };
-  },[paused]);
+  },[paused,appearance.reduced]);
 
   function rotate(amount:number) {angle.current+=amount; drawNow.current();}
 
   return <div className="study-globe" data-globe-ready={enhanced} role="group" aria-label="Planeta interativo">
     <canvas ref={ref} aria-hidden="true" onPointerDown={event=>{
-      if (event.button!==0) return;
+      if (event.button!==0||appearance.reduced) return;
       drag.current=event.clientX;event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerMove={event=>{
       if (drag.current===null) return;
       rotate((event.clientX-drag.current)*.012);drag.current=event.clientX;
     }} onLostPointerCapture={()=>{drag.current=null;}}/>
-    {enhanced&&<div className="study-globe-controls">
+    {enhanced&&!appearance.reduced&&<div className="study-globe-controls">
       <button type="button" aria-label="Girar planeta à esquerda" onClick={()=>rotate(-.35)}><ChevronLeft size={17}/></button>
       <button type="button" className="globe-play" aria-label={paused?'Ativar rotação automática':'Pausar rotação automática'}
         onClick={()=>setPaused(!paused)}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>
