@@ -1,10 +1,10 @@
 .study-globe {position:absolute;inset:6px 4% auto auto;width:min(44%,385px);aspect-ratio:1;z-index:1;isolation:isolate}
-.study-globe:not([data-globe-ready=true])::before {content:'';position:absolute;inset:7%;border:1px solid #bddf9590;border-radius:50%;background:radial-gradient(circle at 36% 29%,#71985b,#2a4a32 64%,#152a1d)}
-.study-globe canvas {display:block;width:100%;aspect-ratio:1;touch-action:pan-y;cursor:grab;filter:drop-shadow(0 0 30px #a5e76148)}
+.study-globe:not([data-globe-ready=true])::before {content:'';position:absolute;inset:7%;border:1px solid var(--identity-halo);border-radius:50%;background:radial-gradient(circle at 36% 29%,var(--identity-halo),var(--identity-mid) 64%,var(--identity-dark))}
+.study-globe canvas {display:block;width:100%;aspect-ratio:1;touch-action:pan-y;cursor:grab;filter:drop-shadow(0 0 30px color-mix(in srgb,var(--identity-halo) 35%,transparent))}
 .study-globe canvas:active {cursor:grabbing}
-.study-globe-controls {position:absolute;display:flex;align-items:center;gap:3px;inset:auto 50% 4%;translate:50% 0;padding:3px;border-radius:24px;border:1px solid #bded8a57;background:#193327cc;backdrop-filter:blur(14px);width:max-content}
-.study-globe-controls button {display:grid;place-items:center;width:35px;height:33px;border:0;border-radius:50%;background:transparent;color:#edffe1}
-.study-globe-controls button:hover {background:#ddff973a}
+.study-globe-controls {position:absolute;display:flex;align-items:center;gap:3px;inset:auto 50% 4%;translate:50% 0;padding:3px;border-radius:24px;border:1px solid color-mix(in srgb,var(--identity-halo) 50%,transparent);background:color-mix(in srgb,var(--identity-dark) 82%,transparent);backdrop-filter:blur(14px);width:max-content}
+.study-globe-controls button {display:grid;place-items:center;width:35px;height:33px;border:0;border-radius:50%;background:transparent;color:var(--identity-paper)}
+.study-globe-controls button:hover {background:color-mix(in srgb,var(--identity-accent) 23%,transparent)}
 @media(max-width:780px) {.study-globe {inset:12px 2% auto auto;width:min(42%,330px)}}
 @media(max-width:540px) {.studio-hero:has(.study-globe) {padding-block-end:138px}.study-globe {inset:auto 0 2px auto;width:164px}.study-globe-controls {inset-block-end:0}.study-globe-controls button {width:30px;height:29px}}
 @media(prefers-reduced-motion:reduce) {.study-globe .globe-play {display:none}}

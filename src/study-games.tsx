@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Brain, Gamepad2, Plus, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Brain, ChevronLeft, ChevronRight, Gamepad2, Plus, Trophy } from 'lucide-react';
 import { useStudyWorkspace } from './study-workspace';
 import { useAppearance } from './appearance';
 import './design/learning-tools.css';
+import './design/portable-arcade.css';
 
 type Kind='memory'|'quiz';
 type Row={values:string[];correct:number};
 type Deck={id:string;title:string;kind:Kind;rows:Row[]};
+const cartridges=[{kind:'memory',Icon:Brain},{kind:'quiz',Icon:Trophy}] as const;
 const blank=(kind:Kind):Row=>({values:Array.from({length:kind==='memory'?2:5},()=>''),correct:0});
 const shuffle=<T,>(items:T[])=>items.map(value=>({value,key:Math.random()})).sort((a,b)=>a.key-b.key).map(item=>item.value);
 
@@ -41,19 +43,63 @@ function Quiz({deck}:{deck:Deck}) {
 }
 
 export function StudyGames({visible}:{visible:boolean}) {
-  const {t}=useAppearance();
+  const {t,reduced}=useAppearance();
   const library=useStudyWorkspace<Deck>('games','estudyng.learning-games');
   const [draft,setDraft]=useState<Deck>();
   const [playing,setPlaying]=useState<Deck>();
-  useEffect(()=>{if(!visible){setPlaying(undefined);setDraft(undefined);}},[visible]);
+  const [category,setCategory]=useState<Kind>();
+  const [highlight,setHighlight]=useState(0);
+  const [boot,setBoot]=useState(true);
+  const screen=useRef<HTMLDivElement>(null);
+  const menu=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!visible){setBoot(true);setCategory(undefined);setPlaying(undefined);setDraft(undefined);setHighlight(0);return;}
+    if(reduced){setBoot(false);return;}
+    const timer=window.setTimeout(()=>setBoot(false),940);
+    return()=>window.clearTimeout(timer);
+  },[visible,reduced]);
   const create=(kind:Kind)=>setDraft({id:crypto.randomUUID(),title:'',kind,rows:[blank(kind),blank(kind)]});
   const label=(kind:Kind)=>kind==='memory'?t('Memória','Memory'):t('Quiz','Quiz');
+  const detail=(kind:Kind)=>kind==='memory'?t('Combine termos e definições.','Match terms with their definitions.'):t('Pratique com perguntas e gabarito.','Practice with questions and answers.');
+  function select(index:number,focus:boolean) {
+    const next=(index+cartridges.length)%cartridges.length;
+    setHighlight(next);
+    if(focus)menu.current?.querySelectorAll('button')[next]?.focus();
+  }
+  function open(index:number) {
+    setHighlight(index);
+    setCategory(cartridges[index].kind);
+    requestAnimationFrame(()=>screen.current?.focus({preventScroll:true}));
+  }
+  function back() {
+    if(playing||draft){setPlaying(undefined);setDraft(undefined);screen.current?.focus({preventScroll:true});return;}
+    setCategory(undefined);
+    requestAnimationFrame(()=>menu.current?.querySelectorAll('button')[highlight]?.focus({preventScroll:true}));
+  }
 
-  return <section className="learning-tools learning-arcade" aria-labelledby="games-title">
-    <a href="#/dashboard"><ArrowLeft size={16}/> {t('Voltar aos estudos','Back to study')}</a>
-    <header className="learning-title"><Gamepad2/><h1 id="games-title">{t('Jogos de estudo','Study games')}</h1><p>{t('Transforme suas anotações em cartas ou perguntas.','Turn your notes into flashcards or questions.')}</p></header>
-    {library.error&&<p role="alert">{library.error} <button className="btn" onClick={library.retry}>{t('Tentar novamente','Try again')}</button></p>}
-    {playing?<div className="learning-panel"><button className="btn" onClick={()=>setPlaying(undefined)}>{t('Voltar à biblioteca','Back to library')}</button><h2>{playing.title}</h2>
+  return <section className="portable-arcade" data-boot={boot&&!reduced} aria-labelledby="games-title">
+    <header className="portable-header"><a className="portable-back" href="#/dashboard"><ArrowLeft size={17}/> {t('Voltar aos estudos','Back to study')}</a>
+      <h1 id="games-title">{t('Jogos de estudo','Study games')}</h1></header>
+    <div className="portable-scene"><div className="portable-console">
+      <div className="portable-top"><span>estudyng.</span><span className="portable-led" aria-hidden="true"/></div>
+      <div className="portable-bezel"><div className="portable-screen" ref={screen} tabIndex={-1} aria-busy={boot&&!reduced} onKeyDown={event=>{
+        if(event.key==='Escape'&&category){event.preventDefault();back();}
+      }}>
+        {boot&&!reduced ? <div className="portable-boot" role="status"><Gamepad2 size={40}/><b>{t('Ligando o portátil…','Powering on…')}</b><i/></div>:
+         !category ? <div className="portable-picker" onKeyDown={event=>{
+           const delta=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
+           if(delta){event.preventDefault();select(highlight+delta,true);}
+         }}>
+           <h2>{t('Escolha um jogo','Choose a game')}</h2>
+           <div className="portable-library" ref={menu} role="group" aria-label={t('Escolher jogo','Game selection')}>
+             {cartridges.map(({kind,Icon},index)=><button type="button" key={kind} data-selected={highlight===index} onFocus={()=>setHighlight(index)} onClick={()=>open(index)}>
+               <span className="portable-icon"><Icon size={23}/></span>{label(kind)}
+             </button>)}
+           </div><p className="portable-description">{detail(cartridges[highlight].kind)}</p>
+         </div>:<div className="portable-playing">
+       <header className="portable-playing-header"><button type="button" className="btn" onClick={back}><ArrowLeft size={15}/> {playing||draft?t('Biblioteca','Library'):t('Catálogo','Game selection')}</button><h2>{label(category)}</h2></header>
+       {library.error&&<p role="alert">{library.error} <button className="btn" onClick={library.retry}>{t('Tentar novamente','Try again')}</button></p>}
+    {playing?<div className="learning-panel"><h3>{playing.title}</h3>
       {playing.kind==='memory'?<Memory key={playing.id} deck={playing}/>:<Quiz key={playing.id} deck={playing}/>}</div>:
     draft?<form className="learning-panel" onSubmit={event=>{
       event.preventDefault();const rows=draft.rows.map(row=>({...row,values:row.values.map(value=>value.trim())}));
@@ -71,11 +117,23 @@ export function StudyGames({visible}:{visible:boolean}) {
       <div className="inline wrap"><button type="button" className="btn" disabled={draft.rows.length>=20} onClick={()=>setDraft({...draft,rows:[...draft.rows,blank(draft.kind)]})}><Plus size={16}/>{t('Adicionar','Add')}</button>
         <button type="submit" className="btn primary">{t('Salvar jogo','Save game')}</button><button type="button" className="btn" onClick={()=>setDraft(undefined)}>{t('Cancelar','Cancel')}</button></div>
     </form>:<div className="learning-panel">
-      <div className="inline wrap"><button className="btn primary" disabled={!library.ready} onClick={()=>create('memory')}><Brain size={18}/>{t('Criar jogo de memória','Create a memory game')}</button>
-        <button className="btn" disabled={!library.ready} onClick={()=>create('quiz')}><Trophy size={18}/>{t('Criar quiz','Create a quiz')}</button></div>
+      <div className="inline wrap"><button className="btn primary" disabled={!library.ready} onClick={()=>create(category)}><Plus size={18}/>{category==='memory'?t('Criar jogo de memória','Create a memory game'):t('Criar quiz','Create a quiz')}</button></div>
       {library.syncing&&<p role="status">{t('Salvando…','Saving…')}</p>}
-      {library.items.map(deck=><article className="learning-entry" key={deck.id}><div><strong>{deck.title}</strong><small>{label(deck.kind)} · {deck.rows.length}</small></div>
+      {library.items.filter(deck=>deck.kind===category).map(deck=><article className="learning-entry" key={deck.id}><div><strong>{deck.title}</strong><small>{label(deck.kind)} · {deck.rows.length}</small></div>
         <div className="inline wrap"><button className="btn" onClick={()=>setDraft(deck)}>{t('Editar','Edit')}</button><button className="btn primary" onClick={()=>setPlaying(deck)}>{t('Jogar','Play')}</button></div></article>)}
-    </div>}
+    </div>}</div>}
+      </div></div>
+      <div className="portable-controls">
+        <div className="portable-dpad">
+          <button type="button" disabled={Boolean(category)||boot&&!reduced} onClick={()=>select(highlight-1,true)} aria-label={t('Jogo anterior','Previous game')}><ChevronLeft size={20}/></button>
+          <button type="button" disabled={Boolean(category)||boot&&!reduced} onClick={()=>select(highlight+1,true)} aria-label={t('Próximo jogo','Next game')}><ChevronRight size={20}/></button>
+        </div>
+        <span className="portable-speaker" aria-hidden="true"/>
+        <div className="portable-buttons">
+          <button type="button" disabled={!category} onClick={back} aria-label={t('B · Voltar','B · Back')}>B</button>
+          <button type="button" disabled={Boolean(category)||boot&&!reduced} onClick={()=>open(highlight)} aria-label={t('A · Abrir jogo','A · Open game')}>A</button>
+        </div>
+      </div>
+    </div></div>
   </section>;
 }

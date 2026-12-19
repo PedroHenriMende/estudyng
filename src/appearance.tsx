@@ -1,15 +1,21 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Settings2 } from 'lucide-react';
+import { Check, ChevronDown, Palette as PaletteIcon } from 'lucide-react';
 import './design/appearance.css';
 
-type Preferences={language:'pt'|'en';palette:'forest'|'sage'|'ruby';still:boolean};
+const palettes=[
+  ['forest','Verde floresta','Forest green'],['sage','Sálvia','Sage'],['ruby','Vermelho rubi','Ruby red'],
+  ['ocean','Azul oceano','Ocean blue'],['iris','Violeta íris','Iris violet'],['amber','Âmbar','Amber'],
+] as const;
+type Palette=typeof palettes[number][0];
+type Preferences={language:'pt'|'en';palette:Palette;still:boolean};
 const defaults:Preferences={language:'pt',palette:'forest',still:false};
 const storage='estudyng.appearance.v1';
 function load():Preferences {
   try {
     const saved=JSON.parse(localStorage.getItem(storage)??'null');
-    return {language:saved?.language==='en'?'en':'pt',palette:saved?.palette==='ruby'||saved?.palette==='sage'?saved.palette:'forest',still:saved?.still===true};
+    const palette=palettes.find(([id])=>id===saved?.palette)?.[0]??defaults.palette;
+    return {language:saved?.language==='en'?'en':'pt',palette,still:saved?.still===true};
   } catch {return defaults;}
 }
 
@@ -38,15 +44,33 @@ export function AppearanceProvider({children}:{children:ReactNode}) {
 
 export function AppearanceMenu() {
   const {preferences,reduced,update,t}=useAppearance();
-  return <details className="appearance-menu">
-    <summary aria-label={t('Aparência e idioma','Appearance and language')}><Settings2 size={18}/><span>{t('Preferências','Settings')}</span></summary>
+  const menu=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    function close(event:PointerEvent) {
+      if(menu.current?.open&&!menu.current.contains(event.target as Node))menu.current.open=false;
+    }
+    document.addEventListener('pointerdown',close);
+    return()=>document.removeEventListener('pointerdown',close);
+  },[]);
+  return <details className="appearance-menu" ref={menu} onKeyDown={event=>{
+    if(event.key!=='Escape'||!event.currentTarget.open)return;
+    event.stopPropagation();
+    event.currentTarget.open=false;
+    event.currentTarget.querySelector('summary')?.focus();
+  }}>
+    <summary aria-label={t('Aparência e idioma','Appearance and language')}>
+      <i className="appearance-trigger-icon"><PaletteIcon size={17}/></i><span>{t('Preferências','Settings')}</span><ChevronDown size={14} className="appearance-chevron"/>
+    </summary>
     <div className="appearance-options">
-      <label><input type="checkbox" checked={preferences.still} onChange={event=>update({still:event.target.checked})}/>{t('Desligar animações','Turn off animations')}</label>
+      <fieldset className="appearance-palettes"><legend>{t('Paleta de cores','Color palette')}</legend>
+        {palettes.map(([id,pt,en])=><label key={id} data-palette={id}>
+          <input type="radio" name="appearance-palette" checked={preferences.palette===id} onChange={()=>update({palette:id})}/>
+          <i className="appearance-swatch" aria-hidden="true">{preferences.palette===id&&<Check size={15}/>}</i><span>{t(pt,en)}</span>
+        </label>)}
+      </fieldset>
+      <label className="appearance-motion"><input type="checkbox" checked={preferences.still} onChange={event=>update({still:event.target.checked})}/>{t('Desligar animações','Turn off animations')}</label>
       {reduced&&!preferences.still&&<small>{t('Movimento reduzido pelo sistema.','Reduced motion from your system.')}</small>}
-      <label>{t('Cor','Color')}<select value={preferences.palette} onChange={event=>update({palette:event.target.value as Preferences['palette']})}>
-        <option value="forest">{t('Verde floresta','Forest green')}</option><option value="sage">{t('Verde sálvia','Sage green')}</option><option value="ruby">{t('Vermelho rubi','Ruby red')}</option>
-      </select></label>
-      <label>{t('Idioma','Language')}<select value={preferences.language} onChange={event=>update({language:event.target.value as Preferences['language']})}>
+      <label className="appearance-language">{t('Idioma','Language')}<select value={preferences.language} onChange={event=>update({language:event.target.value as Preferences['language']})}>
         <option value="pt">Português (Brasil)</option><option value="en">English</option>
       </select></label>
     </div>

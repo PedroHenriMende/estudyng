@@ -32,6 +32,8 @@ export function StudyGlobe() {
     let frame=0, last=0;
     let visible=typeof IntersectionObserver==='undefined';
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    const shadeColors=()=>['halo','mid','dark','accent'].map(token=>getComputedStyle(element).getPropertyValue('--identity-'+token).trim());
+    let colors:string[]=[];
 
     function draw() {
       const size=element.clientWidth;
@@ -49,10 +51,11 @@ export function StudyGlobe() {
         return [mid+radius*(x*cosine+z*sine),mid-radius*(y*cosTilt-rotated*sinTilt),y*sinTilt+rotated*cosTilt];
       };
       const shade=ctx.createRadialGradient(mid*.68,mid*.64,radius*.04,mid,mid,radius);
-      shade.addColorStop(0,'#50774f');shade.addColorStop(.65,'#203e2a');shade.addColorStop(1,'#14251a');
+      const [halo,middle,dark,accent]=colors.length?colors:(colors=shadeColors());
+      shade.addColorStop(0,halo);shade.addColorStop(.50,middle);shade.addColorStop(1,dark);
       ctx.beginPath();ctx.arc(mid,mid,radius,0,2*Math.PI);ctx.fillStyle=shade;ctx.fill();
-      ctx.lineWidth=1;ctx.strokeStyle='#b9eb8caf';ctx.stroke();
-      ctx.lineWidth=.65;ctx.strokeStyle='#c5ee9638';
+      ctx.lineWidth=1;ctx.strokeStyle=accent+'a8';ctx.stroke();
+      ctx.lineWidth=.65;ctx.strokeStyle=accent+'36';
       for(const line of grid) {
         ctx.beginPath();
         let drawing=false;
@@ -64,7 +67,7 @@ export function StudyGlobe() {
         }
         ctx.stroke();
       }
-      ctx.fillStyle='#dfffa3';
+      ctx.fillStyle=accent;
       for(const dot of dots) {
         const [x,y,depth]=project(dot);
         if(depth<=0)continue;
@@ -86,12 +89,12 @@ export function StudyGlobe() {
     const visibility=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;update();});
     drawNow.current=draw;resize.observe(element);visibility?.observe(element);
     reduced.addEventListener('change',update);document.addEventListener('visibilitychange',update);
-    draw();setEnhanced(true);update();
+    const paint=requestAnimationFrame(()=>{draw();setEnhanced(true);update();});
     return ()=>{
-      cancelAnimationFrame(frame);resize.disconnect();visibility?.disconnect();
+      cancelAnimationFrame(paint);cancelAnimationFrame(frame);resize.disconnect();visibility?.disconnect();
       reduced.removeEventListener('change',update);document.removeEventListener('visibilitychange',update);
     };
-  },[paused,appearance.reduced]);
+  },[paused,appearance.reduced,appearance.preferences.palette]);
 
   function rotate(amount:number) {angle.current+=amount; drawNow.current();}
 

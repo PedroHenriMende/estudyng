@@ -1,8 +1,4 @@
 .learning-tools {max-width:1060px;margin:0 auto;padding:clamp(15px,4vw,38px);display:grid;gap:18px;border-radius:22px}
-.learning-arcade {color:#eaf7e6;background:radial-gradient(ellipse at 100% 0,var(--identity-mid),transparent 62%),var(--identity-dark)}
-.learning-tools>a {display:inline-flex;align-items:center;gap:6px;justify-self:start}
-.learning-title {display:grid;gap:8px}
-.learning-title h1 {font-size:clamp(32px,5vw,57px);letter-spacing:-.065em;line-height:1}
 .learning-panel {display:grid;gap:14px;padding:clamp(12px,3vw,25px);background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:16px;min-width:0}
 .learning-panel label {display:grid;gap:5px;min-width:0}
 .learning-panel :is(input,textarea,select) {width:100%;min-width:0}

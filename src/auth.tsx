@@ -3,10 +3,11 @@ import type { FormEvent, ReactNode } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Eye, EyeOff, LogOut, UserRound } from 'lucide-react';
 import { api, localEdition, StudyStorage } from './state';
 import { ManagerDashboard } from './manager';
-import { StudyHeroTexture, useHeroPointer } from './design/study-motion';
+import { StudyWaves } from './design/study-motion';
 import { StudyGlobe } from './design/study-globe';
 import { AccessGlass } from './design/access-glass';
-import { AuthDots, AuthLoadingBar } from './design/auth-loader';
+import { AuthDots, AuthLoadingBar, RoleLoading } from './design/auth-loader';
+import type { AccessRole } from './design/auth-loader';
 import { AccountAvatar, ProfileDialog } from './profile';
 import { AppearanceMenu, useAppearance } from './appearance';
 import './auth.css';
@@ -46,7 +47,7 @@ function notifyOtherTabs() {
 export function SessionGate({ children }: {
   children: (account?: Account, logout?: () => Promise<void>, onProfile?: (account:Account)=>void) => ReactNode;
 }) {
-  const {t}=useAppearance();
+  const {t,reduced}=useAppearance();
   const [screen, setScreen] = useState<Screen>('checking');
   const [user, setUser] = useState<Account | null>(null);
   const [version, setVersion] = useState(0);
@@ -55,6 +56,7 @@ export function SessionGate({ children }: {
   const [passwordRecovery,setPasswordRecovery]=useState(false);
   const [emailLogin,setEmailLogin]=useState(false);
   const [googleLogin,setGoogleLogin]=useState(false);
+  const [loadingRole,setLoadingRole]=useState<AccessRole>();
   const register = isSignup(entry);
   const manager = entry === managerLogin, teacher=isTeacherEntry(entry);
 
@@ -148,6 +150,9 @@ export function SessionGate({ children }: {
   }, [user]);
 
   if (localEdition) return children();
+  const checkingRole=location.hash===managerHome?'manager':location.hash===teacherHome?'teacher':
+    location.hash.startsWith(privateHome)?'student':undefined;
+  if(screen==='checking'&&checkingRole)return <RoleLoading role={checkingRole}/>;
   if (screen !== 'ready') return <main className={'auth-check'+(screen==='checking'?' auth-zip':'')} aria-busy={screen==='checking'}>
     <div className="auth-check-card">
     <Brand/>
@@ -160,12 +165,25 @@ export function SessionGate({ children }: {
     </div>
   </main>;
 
-  async function login(values: Record<string, string>) {
-    const session = await api<{user:Account}>(register?'auth/register':'auth/login',{...values,role:manager?'manager':teacher?'teacher':'student'});
-    replaceHash(session.user.role==='manager' ? managerHome : session.user.teacherMode ? teacherHome : privateHome);
-    setEntry(studentLogin);
-    setUser(session.user);
-    notifyOtherTabs();
+  async function enter(role:AccessRole, request:()=>Promise<{user:Account}>) {
+    const started=performance.now();
+    setLoadingRole(role);
+    try {
+      const {user}=await request();
+      const remaining=520-(performance.now()-started);
+      if(!reduced&&remaining>0)await new Promise(resolve=>window.setTimeout(resolve,remaining));
+      replaceHash(user.role==='manager'?managerHome:user.teacherMode?teacherHome:privateHome);
+      setEntry(studentLogin);
+      setUser(user);
+      notifyOtherTabs();
+    } finally {
+      setLoadingRole(undefined);
+    }
+  }
+
+  function login(values: Record<string, string>) {
+    const role=manager?'manager':teacher?'teacher':'student';
+    return enter(role,()=>api<{user:Account}>(register?'auth/register':'auth/login',{...values,role}));
   }
 
   async function logout() {
@@ -175,10 +193,8 @@ export function SessionGate({ children }: {
   }
 
   if (!user || isRecovery(entry)) return <AuthPage entry={entry} emailVerification={emailVerification} passwordRecovery={passwordRecovery}
-    emailLogin={emailLogin} googleLogin={googleLogin} onSubmit={login} onRecovered={()=>{setUser(null);notifyOtherTabs();}} onEmailLogin={async token=>{
-      const {user}=await api<{user:Account}>('auth/loginLink',{token});
-      replaceHash(privateHome);setEntry(studentLogin);setUser(user);notifyOtherTabs();
-    }}/>;
+    emailLogin={emailLogin} googleLogin={googleLogin} loadingRole={loadingRole} onSubmit={login} onRecovered={()=>{setUser(null);notifyOtherTabs();}}
+    onEmailLogin={token=>enter('student',()=>api<{user:Account}>('auth/loginLink',{token}))}/>;
   if (user.role==='manager') return <ManagerDashboard accountMenu={<AccountMenu account={user} logout={logout} onProfile={setUser}/>}/>;
   return <StudyStorage.Provider value={'javalab.account.'+user.id+'.'} key={user.id}>{children(user, logout, setUser)}</StudyStorage.Provider>;
 }
@@ -204,12 +220,11 @@ function PasswordField({ name, label, newPassword }: {name: string; label: strin
 
 type AuthSubmit = (fields: Record<string,string>)=>Promise<void>;
 
-function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLogin,onSubmit,onRecovered,onEmailLogin}: {
+function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLogin,loadingRole,onSubmit,onRecovered,onEmailLogin}: {
   entry:string; emailVerification:boolean; passwordRecovery:boolean; emailLogin:boolean; googleLogin:boolean; onSubmit:AuthSubmit; onRecovered:()=>void;
-  onEmailLogin:(token:string)=>Promise<void>;
+  loadingRole?:AccessRole; onEmailLogin:(token:string)=>Promise<void>;
 }) {
-  const hero=useHeroPointer();
-  const formGlass=useHeroPointer();
+  const {t}=useAppearance();
   const page=useRef<HTMLElement>(null);
   const lastEntry=useRef(entry);
   const recovery=isRecovery(entry);
@@ -223,16 +238,15 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLog
     page.current?.querySelector<HTMLElement>('#auth-title')?.focus({preventScroll:true});
   },[entry]);
 
-  return <main className="auth-page" ref={page}>
-    <div className="auth-layout">
-      <aside className="auth-visual" ref={hero} data-hero-motion aria-label="Estudyng">
-        <div className="auth-aurora" aria-hidden="true"/>
-        <StudyHeroTexture/>
+  return <main className="auth-page auth-fluid" ref={page}>
+    <div className="auth-fluid-backdrop" aria-hidden="true"><StudyWaves variant="auth"/></div>
+    <div className="auth-layout" inert={Boolean(loadingRole)}>
+      <aside className="auth-visual" aria-label="Estudyng">
         <Brand/>
         <StudyGlobe/>
-        <p><span>Aprenda no</span>{' '}<span>seu <em>ritmo.</em></span></p>
+        <p><span>{t('Aprenda no','Learn at')}</span>{' '}<span>{t('seu','your own')} <em>{t('ritmo.','pace.')}</em></span></p>
       </aside>
-      <section className="auth-pane" ref={formGlass} data-hero-motion aria-labelledby="auth-title">
+      <section className="auth-pane" aria-labelledby="auth-title">
         <div className="auth-prefs"><AppearanceMenu/></div>
         {!recovery&&!byEmail&&<AccessGlass role={manager?'manager':teacher?'teacher':'student'} hrefs={{student:studentLogin,teacher:teacherLogin,manager:managerLogin}}/>}
         {recovery ? <RecoveryForm key={entry} token={query.get('token')} manager={manager} teacher={teacher} onRecovered={onRecovered}/>
@@ -242,6 +256,7 @@ function AuthPage({entry,emailVerification,passwordRecovery,emailLogin,googleLog
         <nav className="auth-legal" aria-label="Informações públicas"><a href="/sobre">Sobre</a><a href="/privacidade">Privacidade</a><a href="/termos">Termos de uso</a></nav>
       </section>
     </div>
+    {loadingRole&&<RoleLoading role={loadingRole}/>}
   </main>;
 }
 
