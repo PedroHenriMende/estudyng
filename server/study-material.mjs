@@ -51,11 +51,10 @@ function deckFromArtifact(data,kind,count,topic) {
             rows.push({values,correct:0});
         } else {
             const prompt=content(row?.prompt,240), feedback=content(row?.feedback,600);
-            const options=Array.isArray(row?.options)?row.options.map(option=>content(option,240)):[];
-            if(!prompt||!feedback||seen.has(searchKey(prompt))||options.length!==4||options.some(option=>!option)||
-                !Number.isInteger(row.correct)||row.correct<0||row.correct>3||!uniqueOptions({options}))return null;
+            const options=[row?.answer,row?.distractorA,row?.distractorB,row?.distractorC].map(option=>content(option,240));
+            if(!prompt||!feedback||seen.has(searchKey(prompt))||options.some(option=>!option)||!uniqueOptions({options}))return null;
             seen.add(searchKey(prompt));
-            const balanced=balanceOptions({options,correct:row.correct});
+            const balanced=balanceOptions({options,correct:0});
             rows.push({values:[prompt,...balanced.options],correct:balanced.correct,feedback});
         }
     }
@@ -97,12 +96,12 @@ export async function generateMaterial({kind,topic,reference,stage,quantity,styl
         const count=[4,6,8].includes(quantity)?quantity:6;
         const memory=deckKind==='memory';
         const row=memory?object({term:field,definition:field}):
-            object({prompt:field,options:list(field),correct:{type:'integer'},feedback:field});
+            object({prompt:field,answer:field,distractorA:field,distractorB:field,distractorC:field,feedback:field});
         return studyArtifact({
             name:'estudyng_'+deckKind,schema:object({title:field,rows:list(row)}),tokens:3400,context,
             instructions:memory?'Faça pares inequívocos de conceito e definição, evento e consequência ou símbolo e significado, adequados ao tema. Use termos curtos e definições específicas. Não repita textos nem entregue a resposta dentro da definição.':
-                'Crie perguntas que exijam compreensão e aplicação. Para cada pergunta use exatamente quatro opções distintas e de comprimento semelhante, uma única correta, índice correct entre 0 e 3 e feedback que explique o raciocínio sem citar letras. Use erros plausíveis nas opções incorretas. Confira o gabarito. Cada opção e enunciado deve caber em 240 caracteres.',
-            prompt:JSON.stringify({tema:topic.trim(),quantidadeExata:count}),
+                'Crie perguntas que exijam compreensão e aplicação. Resolva cada pergunta. Em answer escreva só a resposta correta. Nos três distractors, escreva três respostas incorretas plausíveis, distintas entre si e da correta, inclusive em valor numérico. Use feedback para explicar o raciocínio, sem citar letras. Cada alternativa e enunciado deve caber em 240 caracteres.',
+            prompt:`Gere exatamente ${count} ${memory?'pares':'perguntas'}. Tema: ${JSON.stringify(topic.trim())}`,
             validate:data=>deckFromArtifact(data,deckKind,count,topic)
         },signal);
     }

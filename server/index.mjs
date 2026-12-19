@@ -178,6 +178,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                         if(error instanceof TypeError)throw error;
                         if(error.code==='AI_REQUIRED')return json(res,503,{error:error.message});
                         if(error.code==='AI_LIMIT'||error.code==='GROQ_LIMIT')return json(res,429,{error:'A cota da IA foi atingida. Tente novamente mais tarde.'});
+                        if(error.code==='ARTIFACT_FORMAT')return json(res,502,{error:error.message});
                         console.error('Materiais:',error.code??error.name);
                         return json(res,503,{error:'Não foi possível gerar o material agora. Tente novamente em instantes.'});
                     }

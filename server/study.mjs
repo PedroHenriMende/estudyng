@@ -313,12 +313,12 @@ export async function studyArtifact({name,schema,tokens,instructions,prompt,cont
             ].join('\n\n')}];
             const raw=await generateStudyText(source,system,input,false,0,0,false,signal,{name,schema,tokens});
             let data;
-            try {data=JSON.parse(raw);}
+            try {data=JSON.parse(raw?.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1'));}
             catch {continue;}
             const result=validate(data,pages);
             if(result)return result;
         }
-        throw new Error('A IA não devolveu um material completo no formato esperado.');
+        throw Object.assign(new Error('A IA não devolveu um material completo no formato esperado.'),{code:'ARTIFACT_FORMAT'});
     } finally {
         activeRequests--;
     }

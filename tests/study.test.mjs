@@ -174,8 +174,8 @@ test('jogos de estudo descartam pares repetidos e preservam a resposta do quiz d
         {term:'Glicose',definition:'Açúcar produzido no processo.'},
         {term:'Cloroplasto',definition:'Organela em que ocorre o processo.'}
     ];
-    const quiz=[1,2,3,4].map(n=>({prompt:'Quanto vale a metade de '+n*2+'?',options:[String(n),String(n+7),String(n+8),String(n+9)],
-        correct:0,feedback:'Divida por dois para achar a metade.'}));
+    const quiz=[1,2,3,4].map(n=>({prompt:'Quanto vale a metade de '+n*2+'?',answer:String(n),
+        distractorA:String(n+7),distractorB:String(n+8),distractorC:String(n+9),feedback:'Divida por dois para achar a metade.'}));
     let memoryAttempts=0;
     t.mock.method(globalThis,'fetch',async(_url,init)=>{
         const body=JSON.parse(init.body);
