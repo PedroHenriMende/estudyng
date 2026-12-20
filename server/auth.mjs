@@ -10,8 +10,14 @@ const attemptWindow = 15 * 60 * 1000;
 const onlineWindow = 2 * 60 * 1000;
 const heartbeatInterval = 30 * 1000;
 const pageSize = 30;
+const classroomLifetime = 4 * 60 * 60 * 1000;
 const dummySalt = randomBytes(16);
 const deriveKey = promisify(scrypt);
+
+function classroomDetails(row) {
+    return row?{code:row.code,deck:JSON.parse(row.payload),index:row.slide_index,
+        revision:row.revision,expiresAt:Number(row.expires_at)}:null;
+}
 const invalidCredentials = { status: 401, error: 'E-mail ou senha inválidos.' };
 const invalidVerification = { status:400, error:'Link de confirmação inválido, expirado ou já usado. Solicite um novo e-mail.' };
 const verificationLifetime = 30 * 60 * 1000;
@@ -187,6 +193,29 @@ function buildAuth(store, mailer) {
         async sharedGame(code) {
             const row=await store.sharedGame.get(code);
             return row?JSON.parse(row.payload):null;
+        },
+        async hostedClassroom(userId) {
+            return classroomDetails(await store.hostedClassroom.get(userId,Date.now()));
+        },
+        async startClassroom(userId,itemId,slideIndex) {
+            const row=await store.studyItem.get(userId,'materials',itemId);
+            const deck=row&&JSON.parse(row.payload);
+            if(deck?.kind!=='slides'||!deck.sections?.length||slideIndex>=deck.sections.length)return {status:404};
+            const now=Date.now(),code=randomBytes(16).toString('base64url');
+            const room=await store.startClassroom.get(userId,code,JSON.stringify(deck),deck.sections.length,slideIndex,now+classroomLifetime,now);
+            return room?{status:201,room:classroomDetails(room)}:{status:409};
+        },
+        async moveClassroom(userId,code,index,revision) {
+            return classroomDetails(await store.moveClassroom.get(index,userId,code,revision,Date.now(),index));
+        },
+        async liveClassroom(code) {
+            return classroomDetails(await store.liveClassroom.get(code,Date.now()));
+        },
+        async closeClassroom(userId,code) {
+            return Boolean(await store.closeClassroom.get(userId,code));
+        },
+        async purgeClassrooms() {
+            await store.expireClassrooms.run(Date.now());
         },
         async managerDashboard(requestedPage, search='') {
             const now = Date.now();

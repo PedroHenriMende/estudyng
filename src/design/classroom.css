@@ -68,6 +68,14 @@
 .classroom-stage[data-flat=true] .classroom-board {width:min(100%,950px);max-width:none;margin:0}
 .classroom-stage[data-flat=true] .lesson-slide {height:clamp(290px,43cqw,515px)}
 .classroom-slides output {font-weight:670;font-variant-numeric:tabular-nums}
+.classroom-start {justify-self:start}
+.classroom-invite {display:grid;gap:10px;padding:clamp(14px,3vw,25px)}
+.classroom-invite header {display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}
+.classroom-invite header strong,.classroom-live-status {display:inline-flex;align-items:center;gap:7px;color:var(--blue)}
+.classroom-invite label {display:grid;gap:5px;max-width:min(100%,600px);font-weight:650}
+.classroom-invite input {width:100%;min-width:0}
+.classroom-invite p {color:var(--muted)}
+.classroom-guest-actions {grid-column:-2/-1}
 @media(max-width:550px){
   .classroom-stage {min-height:365px}
   .classroom-stage[data-seat=left] {--camera-yaw:9deg;--camera-offset:4%}

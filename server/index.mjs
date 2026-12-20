@@ -11,6 +11,7 @@ import { generateMaterial } from './study-material.mjs';
 import { createAuth, createPostgresAuth, sessionCookie } from './auth.mjs';
 import { serveJavaBrowser } from './java-browser.mjs';
 import { googleLogin } from './google-login.mjs';
+import { classroomSlide, createClassroomStreams } from './classroom-stream.mjs';
 
 const dist = fileURLToPath(new URL('../dist',import.meta.url));
 const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.svg':'image/svg+xml','.webp':'image/webp','.json':'application/json','.woff2':'font/woff2','.gz':'application/gzip'};
@@ -84,7 +85,8 @@ function createProviderProbe() {
 
 export function createApp({ databasePath, auth = createAuth(databasePath), secureCookies = process.env.ESTUDYNG_HTTPS === '1', google = googleLogin() } = {}) {
     const probe=createProviderProbe();
-    const cleanup=()=>auth.purgeUnverified().catch(error=>console.error('Limpeza de verificações:',error.code??error.name));
+    const streams=createClassroomStreams(code=>auth.liveClassroom(code));
+    const cleanup=()=>Promise.all([auth.purgeUnverified(),auth.purgeClassrooms()]).catch(error=>console.error('Limpeza de dados expirados:',error.code??error.name));
     const app = createServer(async(req,res)=>{
         try {
             const url = new URL(req.url,'http://localhost');
@@ -93,6 +95,14 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
             if (path==='/healthz' && req.method==='GET') return json(res,200,{ok:true});
             if (path.startsWith('/api/')) {
                 if (google && ['/api/auth/google','/api/auth/google/callback'].includes(path) && await google(req,res,url,auth)) return;
+                const invite=path.match(/^\/api\/classroom\/guest\/([\w-]{22})(\/events)?$/);
+                if(invite&&req.method==='GET') {
+                    const room=await auth.liveClassroom(invite[1]);
+                    if(!room)return json(res,404,{error:'Esta sala foi encerrada ou o convite é inválido.'});
+                    if(!invite[2])return json(res,200,classroomSlide(room));
+                    if(!await streams.subscribe(room,res))return json(res,503,{error:'A sala está com muitas conexões. Tente novamente em instantes.'});
+                    return;
+                }
                 const game=path.match(/^\/api\/class-game\/([\w-]{16})$/)?.[1];
                 if (game && ['GET','POST'].includes(req.method)) {
                     const item=await auth.sharedGame(game);
@@ -110,11 +120,14 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 const authAction = req.method==='POST' && path.match(/^\/api\/auth\/(register|login|logout|requestEmail|requestReset|resetPassword|requestLoginLink|loginLink)$/)?.[1];
                 const profile = path==='/api/auth/profile' && req.method==='POST';
                 const managerRoute=path.startsWith('/api/manager/');
+                const hostRoute=path==='/api/classroom/host'||/^\/api\/classroom\/host\/(?:start|move|end)$/.test(path);
                 const studyKind = path.match(/^\/api\/study\/workspace\/(sessions|projects|materials|games)$/)?.[1];
                 let user;
                 if (!authAction) {
                     user = await auth.user(req);
                     if (!user) return json(res,401,{error:'Entre para continuar.'});
+                    if(hostRoute&&!user.teacherMode)return json(res,403,{error:'Somente o professor pode conduzir uma sala.'});
+                    if(path==='/api/classroom/host'&&req.method==='GET')return json(res,200,{room:await auth.hostedClassroom(user.id)});
                     if (managerRoute && user.role!=='manager') return json(res,403,{error:'Acesso exclusivo da gerência.'});
                     if (managerRoute && req.method==='GET') {
                         const page=Number(url.searchParams.get('page')??'1');
@@ -127,7 +140,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                         });
                     }
                     if (user.role==='manager' && !profile && !managerRoute) return json(res,403,{error:'O perfil de gerente tem acesso apenas ao painel da gerência.'});
-                    if (user.teacherMode && !profile && !['/api/class-game/share','/api/study/material','/api/study/workspace/materials'].includes(path))
+                    if (user.teacherMode && !profile && !hostRoute && !['/api/class-game/share','/api/study/material','/api/study/workspace/materials'].includes(path))
                         return json(res,403,{error:'Recurso exclusivo da área do aluno.'});
                 }
                 if (path==='/api/exercises' && req.method==='GET') return json(res,200,publicCatalog);
@@ -143,7 +156,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     !/^application\/json\b/.test(req.headers['content-type']??'')) {
                     return json(res,403,{error:'Envie JSON a partir do Estudyng.'});
                 }
-                const body=await readBody(req,authAction||managerRoute?8192:profile?65536:studyKind?2500000:undefined);
+                const body=await readBody(req,authAction||managerRoute||hostRoute?8192:profile?65536:studyKind?2500000:undefined);
                 if (!body || typeof body!=='object' || Array.isArray(body)) throw new TypeError('Envio inválido.');
                 if (authAction==='logout') {
                     await auth.revoke(req);
@@ -160,6 +173,28 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     }
                     res.setHeader('Set-Cookie',sessionCookie(result.token,secure));
                     return json(res,authAction==='register'?201:200,{user:result.user});
+                }
+                if(hostRoute) {
+                    if(path.endsWith('/start')) {
+                        if(typeof body.itemId!=='string'||! /^[a-z0-9-]{1,80}$/.test(body.itemId)||!Number.isInteger(body.index)||body.index<0||body.index>=20)
+                            throw new TypeError('Escolha uma apresentação salva e um slide válido.');
+                        const result=await auth.startClassroom(user.id,body.itemId,body.index);
+                        if(!result.room)return json(res,result.status,{error:result.status===409?'Encerre a sala atual antes de abrir outra.':'Apresentação ou slide indisponível.'});
+                        return json(res,201,{room:result.room});
+                    }
+                    if(path==='/api/classroom/host')return json(res,405,{error:'Método inválido.'});
+                    if(typeof body.code!=='string'||! /^[\w-]{22}$/.test(body.code))throw new TypeError('Convite inválido.');
+                    if(path.endsWith('/end')) {
+                        if(!await auth.closeClassroom(user.id,body.code))return json(res,404,{error:'A sala não está ativa.'});
+                        streams.end(body.code);
+                        return json(res,200,{ok:true});
+                    }
+                    if(!Number.isInteger(body.index)||body.index<0||body.index>=20||!Number.isSafeInteger(body.revision)||body.revision<0)
+                        throw new TypeError('Posição da lousa inválida.');
+                    const room=await auth.moveClassroom(user.id,body.code,body.index,body.revision);
+                    if(!room)return json(res,409,{error:'A lousa mudou ou a sala foi encerrada. Confira o estado atual e tente novamente.'});
+                    streams.send(room);
+                    return json(res,200,{index:room.index,revision:room.revision});
                 }
                 if (path==='/api/class-game/share') {
                     if (!user.teacherMode) return json(res,403,{error:'Entre pelo acesso de professor para continuar.'});

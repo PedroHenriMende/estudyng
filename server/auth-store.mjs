@@ -63,6 +63,17 @@ function statements(prepare) {
     const resetAttempts = prepare('DELETE FROM auth_attempts WHERE bucket=?');
     const studyItems = prepare('SELECT payload FROM study_items WHERE user_id=? AND kind=? ORDER BY updated_at DESC, item_id');
     const studyItem = prepare('SELECT payload FROM study_items WHERE user_id=? AND kind=? AND item_id=?');
+    const liveClassroom = prepare('SELECT code,payload,slide_index,revision,expires_at FROM live_classrooms WHERE code=? AND expires_at>?');
+    const hostedClassroom = prepare('SELECT code,payload,slide_index,revision,expires_at FROM live_classrooms WHERE user_id=? AND expires_at>?');
+    const startClassroom = prepare(`INSERT INTO live_classrooms (user_id,code,payload,slide_count,slide_index,revision,expires_at)
+        VALUES (?,?,?,?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET code=excluded.code,payload=excluded.payload,slide_count=excluded.slide_count,
+        slide_index=excluded.slide_index,revision=0,expires_at=excluded.expires_at WHERE live_classrooms.expires_at<=?
+        RETURNING code,payload,slide_index,revision,expires_at`);
+    const moveClassroom = prepare(`UPDATE live_classrooms SET slide_index=?,revision=revision+1
+        WHERE user_id=? AND code=? AND revision=? AND expires_at>? AND ?<slide_count
+        RETURNING code,payload,slide_index,revision,expires_at`);
+    const closeClassroom = prepare('DELETE FROM live_classrooms WHERE user_id=? AND code=? RETURNING code');
+    const expireClassrooms = prepare('DELETE FROM live_classrooms WHERE expires_at<=?');
     const saveStudyItem = prepare(`INSERT INTO study_items (user_id,kind,item_id,payload,updated_at) VALUES (?,?,?,?,?)
         ON CONFLICT(user_id,kind,item_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
         WHERE study_items.payload=? OR study_items.payload=excluded.payload RETURNING item_id`);
@@ -84,8 +95,15 @@ function statements(prepare) {
         accountId, updateProfile, passwordState, updatePassword, removeUserSessions, reserveReset, findReset, consumeReset, removeReset, expireResets,
         findStudent, editStudent, deleteStudent, expireDeletedEmail, audit, auditTotal, auditPage, dbSummary, matchingAccounts,
         reserveLoginLink, consumeLoginLink, removeLoginLink, expireLoginLinks, removeUserLoginLinks, loginLinkUser,
-        expireEmptyAccounts, googleAccount, addSharedGame, sharedGame, studyItem };
+        expireEmptyAccounts, googleAccount, addSharedGame, sharedGame, studyItem,
+        liveClassroom, hostedClassroom, startClassroom, moveClassroom, closeClassroom, expireClassrooms };
 }
+
+const classroomSchema=`CREATE TABLE IF NOT EXISTS live_classrooms (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, slide_count INTEGER NOT NULL,
+    slide_index INTEGER NOT NULL, revision INTEGER NOT NULL, expires_at BIGINT NOT NULL
+); CREATE INDEX IF NOT EXISTS live_classrooms_expiration ON live_classrooms(expires_at);`;
 
 const sharedGameSchema=`CREATE TABLE IF NOT EXISTS shared_games (
     code TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -157,7 +175,8 @@ export function sqliteAuthStore(databasePath = defaultPath) {
         if (version <= 6) db.exec('ALTER TABLE users ADD COLUMN teacher_enabled INTEGER NOT NULL DEFAULT 0;' + loginLinkSchema + 'PRAGMA user_version=7');
         if (version <= 7) db.exec('ALTER TABLE users ADD COLUMN google_subject TEXT; CREATE UNIQUE INDEX users_google_subject ON users(google_subject); ALTER TABLE sessions ADD COLUMN teacher_mode INTEGER NOT NULL DEFAULT 0;' + sharedGameSchema + 'PRAGMA user_version=8');
         if (version <= 8) db.exec('ALTER TABLE email_verifications ADD COLUMN teacher_signup INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=9');
-        else if (version !== 9) throw new Error('Versão do banco do Estudyng incompatível.');
+        if (version <= 9) db.exec(classroomSchema + 'PRAGMA user_version=10');
+        else if (version !== 10) throw new Error('Versão do banco do Estudyng incompatível.');
         db.exec('COMMIT');
     } catch (error) {
         db.exec('ROLLBACK');
@@ -269,6 +288,7 @@ const postgresSchema = `
     CREATE UNIQUE INDEX IF NOT EXISTS users_google_subject ON users(google_subject);
     ALTER TABLE sessions ADD COLUMN IF NOT EXISTS teacher_mode INTEGER NOT NULL DEFAULT 0;
     ${sharedGameSchema}
+    ${classroomSchema}
     ${verificationSchema}
     ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS teacher_signup INTEGER NOT NULL DEFAULT 0;
     ${studySchema}

@@ -20,6 +20,7 @@ import { ProgressDashboard } from './progress-dashboard';
 import { AppearanceMenu, AppearanceProvider, ThemeToggle, useAppearance } from './appearance';
 import { AccountMenu, SessionGate } from './auth';
 import { TeacherStudio } from './teacher-studio';
+import { ClassroomGuest } from './classroom-guest';
 import { ExperienceIndex, ExperienceScene, ProPage, experiences } from './design/experiences';
 import './design/site-motion.css';
 import './design/study-spaces.css';
@@ -543,16 +544,18 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
 }
 
 function Root() {
-  const gameCode=()=>location.hash.match(/^#\/turma\/([\w-]{16})$/)?.[1];
+  const [entry,setEntry]=useState(()=>location.hash);
+  const gameCode=entry.match(/^#\/turma\/([\w-]{16})$/)?.[1];
+  const roomCode=entry.match(/^#\/sala\/([\w-]{22})$/)?.[1];
   const info=location.pathname.replace(/^\/|\/$/g,'');
-  const [code,setCode]=useState(gameCode);
   useEffect(()=>{
-    const update=()=>setCode(gameCode());
+    const update=()=>setEntry(location.hash);
     window.addEventListener('hashchange',update);
     return ()=>window.removeEventListener('hashchange',update);
   },[]);
   if (!localEdition&&(info==='sobre'||info==='privacidade'||info==='termos')) return <PublicInfo page={info}/>;
-  if (code&&!localEdition) return <ClassGame key={code} code={code}/>;
+  if (gameCode&&!localEdition) return <ClassGame key={gameCode} code={gameCode}/>;
+  if (roomCode&&!localEdition) return <ClassroomGuest key={roomCode} code={roomCode}/>;
   return <SessionGate>{(account,logout,onProfile)=>account?.teacherMode&&logout&&onProfile
     ? <TeacherStudio account={account} logout={logout} onProfile={onProfile}/>
     : <App account={account} logout={logout} onProfile={onProfile}/>}</SessionGate>;

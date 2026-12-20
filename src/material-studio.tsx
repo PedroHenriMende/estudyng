@@ -111,7 +111,7 @@ export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck}:{te
     });
   }
   if(teacher&&classroom)return <Classroom key={classroomDeck} decks={workspace.items.filter((item):item is Slides=>item.kind==='slides'&&item.sections.length>0)}
-    requested={classroomDeck} ready={workspace.ready} error={workspace.error} retry={workspace.retry}/>;
+    requested={classroomDeck} ready={workspace.ready} error={workspace.error} retry={workspace.retry} syncing={workspace.syncing}/>;
   return <div className="material-studio">
     <header className="space-heading"><span className="space-mark">{teacher?<BookOpen/>:<Presentation/>}</span>
       {teacher?<h2>Materiais da aula</h2>:<h1>Materiais de estudo</h1>}

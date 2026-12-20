@@ -23,6 +23,82 @@ function send(base, route, body, headers = {}) {
     });
 }
 
+test('sala ao vivo sincroniza convidados, esconde notas e só aceita comandos do professor anfitrião',{timeout:30000},async()=>{
+    const app=createApp({auth:createAuth(':memory:',null),secureCookies:false});
+    const base=await listen(app);
+    const streams=new AbortController();
+    const signal=AbortSignal.any([streams.signal,AbortSignal.timeout(25000)]);
+    const request=(path,options)=>fetch(base+'/api/classroom/'+path,options);
+    const post=(path,body,cookie)=>fetch(base+'/api/'+path,{
+        method:'POST',headers:{'content-type':'application/json',...(cookie&&{cookie})},body:JSON.stringify(body)
+    });
+    const account=async(label,role)=>{
+        const response=await send(base,'register',{...registration,name:label,email:label+'@example.test',role});
+        assert.equal(response.status,201);
+        return response.headers.get('set-cookie').split(';')[0];
+    };
+    const eventReader=response=>{
+        assert.equal(response.status,200);
+        assert.match(response.headers.get('content-type'),/^text\/event-stream/);
+        const reader=response.body.getReader(),decode=new TextDecoder();
+        let buffer='';
+        return async()=>{
+            for(;;) {
+                const boundary=buffer.indexOf('\n\n');
+                if(boundary>=0) {
+                    const chunk=buffer.slice(0,boundary);
+                    buffer=buffer.slice(boundary+2);
+                    const match=chunk.match(/^event: (\w+)\ndata: (.+)$/);
+                    if(match)return {event:match[1],data:JSON.parse(match[2])};
+                } else {
+                    const result=await reader.read();
+                    if(result.done)throw new Error('O stream terminou antes do evento esperado.');
+                    buffer+=decode.decode(result.value,{stream:true});
+                }
+            }
+        };
+    };
+    try {
+        const host=await account('professor','teacher');
+        const other=await account('colega','teacher');
+        const guest=await account('aluno','student');
+        const item={id:'aula-ao-vivo',title:'Frações',kind:'slides',sections:[
+            {title:'Introdução',body:'A metade',notes:'Nota exclusiva do professor.'},
+            {title:'Exemplo',body:'Dois quartos'}
+        ]};
+        assert.equal((await post('study/workspace/materials',{item,previous:null},host)).status,200);
+        assert.equal((await post('classroom/host/start',{itemId:item.id,index:0},guest)).status,403);
+        assert.equal((await post('classroom/host/start',{itemId:item.id,index:0},other)).status,404);
+        const start=await post('classroom/host/start',{itemId:item.id,index:0},host);
+        assert.equal(start.status,201);
+        const {room}=await start.json();
+        assert.match(room.code,/^[\w-]{22}$/);
+        assert.equal((await request('host',{headers:{cookie:host}}).then(r=>r.json())).room.code,room.code);
+        const invite='guest/'+room.code;
+        const publicRoom=await request(invite).then(r=>r.json());
+        assert.deepEqual(publicRoom.slide,{title:'Introdução',body:'A metade'});
+        assert.equal(publicRoom.deck,undefined);
+        const listenToBoard=eventReader(await request(invite+'/events',{signal}));
+        assert.equal((await listenToBoard()).data.index,0);
+        const move={code:room.code,index:1,revision:0};
+        assert.equal((await post('classroom/host/move',move)).status,401);
+        assert.equal((await post('classroom/host/move',move,other)).status,409);
+        assert.equal((await post('classroom/host/move',move,host)).status,200);
+        const next=await listenToBoard();
+        assert.equal(next.event,'slide');
+        assert.equal(next.data.slide.title,'Exemplo');
+        assert.equal(next.data.revision,1);
+        assert.equal((await post('classroom/host/move',move,host)).status,409);
+        const reconnected=eventReader(await request(invite+'/events',{signal}));
+        assert.equal((await reconnected()).data.index,1);
+        assert.equal((await post('classroom/host/end',{code:room.code},other)).status,404);
+        assert.equal((await post('classroom/host/end',{code:room.code},host)).status,200);
+        assert.equal((await listenToBoard()).event,'ended');
+        assert.equal((await reconnected()).event,'ended');
+        assert.equal((await request(invite)).status,404);
+    } finally {streams.abort();await close(app);}
+});
+
 test('cadastro publicado verifica o Gmail antes de criar uma conta única',async t=>{
     const oldCloud=process.env.ESTUDYNG_CLOUD;
     process.env.ESTUDYNG_CLOUD='1';
