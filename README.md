@@ -70,14 +70,14 @@ Abra o domínio pelo HTTPS e teste cadastro, login e uma execução curta de Jav
 
 ## Estudar
 
-- **Tutor de estudos.** Escolha um nível e peça uma explicação, questões ou um plano. O tutor recebe o histórico recente e os acertos da sessão para adaptar a próxima atividade. As sessões ficam salvas neste navegador.
+- **Tutor de estudos.** Escolha um nível e peça uma explicação, questões ou um plano. O tutor recebe o histórico recente e os acertos da sessão para adaptar a próxima atividade. Na edição com servidor, as conversas sincronizam com a conta e reaparecem após entrar em outro navegador. Em **Conversas**, use **Mostrar todas as conversas** para incluir outros projetos e **Baixar backup** para exportar conversas e trilhas em JSON.
 - **Conversa e fontes.** Use **Conversar com a IA** para tirar dúvidas e fazer perguntas de continuidade. Ative **Pesquisar fontes** e escreva o tema para incluir resultados da Wikipédia em português e referências acadêmicas do Crossref. Somente o tema digitado nesse campo é enviado às bases de busca. O histórico e os anexos não são enviados às bases. A busca precisa de internet e o chat local com Ollama pode ser usado com a busca desativada.
 - **Projetos, trilhas e histórico.** Em **Estudo → Meus projetos e trilhas**, crie um projeto com um objetivo, adicione etapas e marque o que já foi concluído. O tutor pode sugerir etapas. As conversas do projeto, as buscas efetuadas e o progresso da trilha ficam vinculados à conta de aluno no banco de dados. No primeiro acesso do perfil, o sistema importa as conversas que já estavam salvas naquele navegador para a mesma conta. A edição Live Server mantém estes dados apenas no navegador.
 - **Perfil e senha.** Na edição com servidor, abra **Conta → Editar perfil** para salvar seu nome, uma foto JPG, PNG ou WebP de até 5 MB ou um ícone. Com a Brevo configurada, **Esqueci minha senha** envia um link de uso único válido por 30 minutos. A redefinição encerra as sessões anteriores e exige um novo login.
 - **Gerência.** O painel permite buscar alunos, alterar o nome de exibição, encerrar sessões e excluir uma conta de aluno com confirmação pelo endereço cadastrado. A exclusão também remove conversas e projetos daquela conta no banco. O painel de auditoria mostra as ações registradas após a ativação do recurso. A visão de saúde consulta as contagens do banco e permite testar a IA e a busca de fontes.
 - **Primeiro acesso da gerência no Render.** Use `ESTUDYNG_MANAGER_BOOTSTRAP_EMAIL` com um endereço cuja caixa você controla e mantenha a Brevo configurada. No próximo deploy, o servidor provisiona a conta se o e-mail estiver livre. Abra **Gerente → Esqueci minha senha** para definir a senha pelo link. Você pode remover a variável após o provisionamento. O endereço de uma conta de aluno existente nunca é promovido por esse mecanismo.
 - **Entrar por e-mail.** Contas de estudo podem pedir um link de uso único em **Entrar com link por e-mail**. Ele funciona com Gmail e outros provedores por meio da Brevo, usando a conta já cadastrada. O acesso da gerência continua separado.
-- **Estúdio do professor.** Escolha **Professor** antes do cadastro. A conta abre um estúdio próprio para apresentações, questionários, provas e jogos de revisão. Você pode gerar slides com IA ou montar uma apresentação, editar texto e imagens por URL HTTPS, reordenar slides e apresentar na tela. Use **Gerar link para a turma** para compartilhar um quiz com pontuação e correção.
+- **Estúdio do professor.** Escolha **Professor** antes do cadastro. As abas **Tutor**, **Apresentações**, **Materiais**, **Provas** e **Sala 3D** abrem ferramentas próprias. Você pode gerar slides com IA ou montar uma apresentação, editar texto e imagens por URL HTTPS, reordenar slides e apresentar na tela. Em **Provas**, escolha questões objetivas, discursivas ou mistas e revise o gabarito antes de aplicar. Use **Gerar link para a turma** para compartilhar um quiz com pontuação e correção.
 - **Planeta da página inicial.** Gire pelo arraste ou pelos botões. Os pontos geográficos vêm do [Natural Earth](https://www.naturalearthdata.com/), em domínio público, e são carregados junto com o projeto.
 - **Panorama de estudos.** Use a rolagem para mover a galeria orbital na diagonal. Você também pode arrastar ou usar as setas. Em **Preferências**, escolha a cor, troque o idioma ou desligue as animações.
 - **Jogos de estudo.** Abra o portátil na aba **Jogos** e escolha **Memória** ou **Quiz**. Use o clique ou as setas e o botão **A** para entrar e **B** para voltar. Monte seus pares ou crie perguntas com gabarito. A biblioteca é vinculada à conta na edição com servidor. Em **Progresso**, alterne entre módulos, entregas e simulados e abra o gráfico em 3D para consultar os valores.
@@ -106,6 +106,22 @@ O navegador salva projetos, respostas, entregas, aulas concluídas e histórico 
 Cada execução inicia um contêiner descartável com JDK 21. O arquivo de entrada é entregue ao contêiner sem montar diretórios do host. A execução usa usuário sem privilégios, rede desabilitada, raiz somente leitura, sistema temporário limitado, descarte de capabilities, limite de memória, CPU, processos, tempo e saída. O servidor limita envios e concorrência e retorna indisponibilidade quando o Docker falha. O serviço foi preparado para uso pessoal e deve ficar atrás da prévia autenticada ou em um ambiente local privado.
 
 ## Verificar
+
+O [Estudyng publicado](https://estudyng.onrender.com/) tem uma [rota de disponibilidade](https://estudyng.onrender.com/healthz). O [histórico de deploys no GitHub](https://github.com/PedroHenriMende/estudyng/deployments) mostra qual commit foi publicado.
+
+| Serviço | Onde conferir |
+| --- | --- |
+| Render | [Painel](https://dashboard.render.com/), serviço `estudyng`, abas **Events** e **Logs**. A configuração do serviço está no [Blueprint](render.yaml). |
+| Neon | [Console](https://console.neon.tech/). O Postgres de produção guarda contas, sessões e itens de estudo. O [esquema e as consultas](server/auth-store.mjs) estão no repositório. |
+| Cloudflare Workers AI | [Painel](https://dash.cloudflare.com/), área **Workers AI**. A [integração](server/study.mjs) usa o GPT-OSS 20B na edição publicada. |
+| Brevo | [Painel](https://app.brevo.com/), área de e-mails transacionais. A [integração](server/email.mjs) envia os links de confirmação e acesso. |
+| Ollama | [Modelos instalados neste computador](http://127.0.0.1:11434/api/tags), com o Ollama rodando. A edição local pode usar o Qwen3. |
+
+Para conferir o histórico em outro dispositivo, entre como aluno, envie uma pergunta e crie uma trilha com uma etapa concluída. Entre com a mesma conta em outro navegador ou em uma janela privada e abra **Tutor → Mostrar todas as conversas** e **Projetos e trilhas**. A conversa, a resposta e a etapa devem reaparecer depois da sincronização.
+
+Para conferir a IA em produção, entre como professor e gere uma apresentação, um guia e uma prova com um tema fictício. Em cada aba, abra a seção **Seus materiais** após recarregar e confira os slides, as seções do guia e o gabarito da prova.
+
+Na validação em produção da revisão `493dd9e`, as contas de teste receberam os e-mails de confirmação. Uma segunda sessão autenticada, sem dados locais, recuperou a conversa com resposta do Workers AI e a trilha com a etapa concluída. O Workers AI gerou e salvou uma apresentação de cinco slides, um guia de cinco seções e provas objetivas, mistas e discursivas com gabarito. A segunda sessão foi testada pela API, sem acesso a outro computador físico.
 
 ```sh
 npm run build
