@@ -335,6 +335,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
       if (reply.source === 'local-ai') setLocalAvailable(true);
       const assistant: StudyMessage = {
         role: 'assistant', text: reply.text, questions: reply.questions,
+        presentation: mode==='quiz'?'quiz':'lesson',
         research:reply.research
       };
       history.save({ ...next, messages: [...nextMessages, assistant] });
@@ -392,9 +393,13 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
         </div>
 
         <div ref={conversation} className="study-conversation" aria-live="polite" aria-busy={pending}>
-          {messages.map((message, messageIndex) => <article className={'study-message ' + message.role} key={`${session?.id}-${messageIndex}`}>
+          {messages.map((message, messageIndex) => {
+            const legacyPractice=message.role==='assistant'&&!message.presentation&&Boolean(message.questions?.length);
+            const hidePracticeText=message.presentation==='quiz'||legacyPractice;
+            const finishedLegacyPractice=legacyPractice&&message.questions?.every((_,index)=>message.answers?.[index]!==undefined);
+            return <article className={'study-message ' + message.role} key={`${session?.id}-${messageIndex}`}>
             <span className="study-speaker">{message.role === 'user' ? 'Você' : 'Estudyng'}</span>
-            <p>{message.text}</p>
+            <p>{hidePracticeText?'Responda a cada questão para ver a correção.':message.text}</p>
             {message.researchQuery && <span className="study-research-query"><Globe2 size={14}/> {message.researchQuery}</span>}
             {message.research && <div className="study-sources">
               {message.research.results.length > 0 ? <>
@@ -412,7 +417,8 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
                 chosen={message.answers?.[questionIndex]} time={message.answerTimes?.[questionIndex]} watchVisibility
                 active={visible&&message.questions?.findIndex((_,index)=>message.answers?.[index]===undefined)===questionIndex} disabled={pending}
                 onAnswer={(option,duration)=>answer(messageIndex,questionIndex,option,duration)}/>)}
-          </article>)}
+            {finishedLegacyPractice&&<details><summary>Texto original da atividade</summary><p>{message.text}</p></details>}
+          </article>})}
         </div>
 
         <form className="study-composer glass-composer" onSubmit={submit}>

@@ -11,7 +11,7 @@ export type StudyMessage = {
   questions?: StudyQuestion[];
   answers?: Record<number, number>;
   answerTimes?: Record<number, number>;
-  presentation?: 'worksheet';
+  presentation?: 'worksheet' | 'quiz' | 'lesson';
   research?: StudyResearch;
   researchQuery?: string;
 };

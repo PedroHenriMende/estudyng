@@ -4,7 +4,7 @@ import { findStudySources } from './study-sources.mjs';
 const modes = {
     chat: 'Converse como tutor. Use o contexto para responder dúvidas e perguntas de continuidade. Dê exemplos quando forem úteis e faça uma pergunta de cada vez se precisar entender a dúvida. Não gere um quiz neste modo.',
     explain: 'Explique o tema com um exemplo trabalhado e uma questão curta de verificação.',
-    quiz: 'Crie de 2 a 5 questões de múltipla escolha com comentários.',
+    quiz: 'Crie de 2 a 5 questões de múltipla escolha. Em prompt, escreva apenas o enunciado. Em options, escreva apenas o texto das alternativas, sem letras, números nem pistas de correção. Coloque o gabarito exclusivamente em correct e a explicação exclusivamente em feedback. Use apenas uma frase de abertura neutra em text.',
     plan: 'Monte um plano executável com prática e revisão. Considere o prazo informado.',
     worksheet: 'Crie uma lista para o professor aplicar à turma. Defina o objetivo e as instruções em text. Coloque os enunciados em questions, sem revelar as respostas no texto da lista.'
 };
@@ -439,7 +439,7 @@ export async function studyReply({ mode, messages, context }, signal = new Abort
         }).slice(0, worksheet ? quantity : 5);
         if (worksheet && !allowPartialWorksheet && questions.length !== quantity) throw new Error('O provedor não devolveu a lista completa.');
         if (mode === 'quiz' && !questions.length) throw new Error('O provedor não devolveu questões válidas.');
-        const visibleText = local && mode === 'quiz' ? 'Responda às questões e confira a correção ao final.'
+        const visibleText = mode === 'quiz' ? 'Responda a cada questão para ver a correção.'
             : local && worksheet ? 'Leia os enunciados e responda às questões.'
                 : result.text;
         return { text: visibleText, questions:chat ? [] : questions, source, ...(research && {research}) };

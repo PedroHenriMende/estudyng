@@ -7,6 +7,25 @@ import { generateMaterial } from '../server/study-material.mjs';
 
 const request = (mode, content) => ({ mode, messages: [{ role: 'user', content }] });
 
+test('treino com anexo descarta o gabarito repetido no texto livre do provedor',async t=>{
+    const credentials={CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_AI_TOKEN:'simulado'};
+    for(const [key,value] of Object.entries(credentials)) {
+        const previous=process.env[key];
+        t.after(()=>{if(previous===undefined)delete process.env[key];else process.env[key]=previous;});
+        process.env[key]=value;
+    }
+    const questions=[{prompt:'Qual código aparece no arquivo?',options:['JATO 714','JATO 715'],correct:0,feedback:'O arquivo identifica a amostra como JATO 714.'}];
+    t.mock.method(globalThis,'fetch',async (_url,init)=>{
+        const payload=JSON.parse(init.body);
+        assert.match(payload.messages[0].content,/explicação exclusivamente em feedback/);
+        assert.match(payload.messages.at(-1).content,/JATO 714/);
+        return Response.json({success:true,result:{response:JSON.stringify({text:'Gabarito: alternativa A. '+questions[0].feedback,questions})}});
+    });
+    const result=await studyReply({...request('quiz','Crie questões com gabarito'),context:{document:{kind:'image',passages:[{page:1,text:'Código JATO 714'}]}}});
+    assert.equal(result.text,'Responda a cada questão para ver a correção.');
+    assert.deepEqual(result.questions,questions);
+});
+
 test('biblioteca local oferece correção, plano e continuidade do tema', async t => {
     const original = process.env.OPENAI_API_KEY;
     delete process.env.OPENAI_API_KEY;
@@ -102,7 +121,7 @@ test('provedor recebe contexto adaptativo e devolve perguntas estruturadas', asy
     const result = await studyReply({
         ...request('quiz', 'Frações'), context: { level: 'intermediário', correct: 1, total: 3 }
     });
-    assert.deepEqual(result, { source: 'ai', text: 'Pratique frações.', questions });
+    assert.deepEqual(result, { source: 'ai', text: 'Responda a cada questão para ver a correção.', questions });
 });
 
 test('biblioteca oferece atividades escolares e universitárias sem misturar matérias', () => {
