@@ -14,7 +14,7 @@ import { googleLogin } from './google-login.mjs';
 import { classroomSlide, createClassroomStreams } from './classroom-stream.mjs';
 
 const dist = fileURLToPath(new URL('../dist',import.meta.url));
-const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.svg':'image/svg+xml','.webp':'image/webp','.json':'application/json','.woff2':'font/woff2','.gz':'application/gzip'};
+const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.svg':'image/svg+xml','.webp':'image/webp','.json':'application/json','.woff2':'font/woff2','.gz':'application/gzip','.wasm':'application/wasm'};
 const json = (res,status,data)=>res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(JSON.stringify(data));
 
 async function readBody(req, maxBytes = 450000) {
@@ -236,12 +236,14 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                     return json(res,404,{error:'Rota indisponível.'});
                 }
                 if (path==='/api/study') {
+                    if (body?.mode==='worksheet'&&!user.teacherMode) return json(res,403,{error:'Use o acesso de professor para criar listas para uma turma.'});
                     const request=new AbortController();
                     res.once('close',()=>{if (!res.writableEnded) request.abort();});
                     try { return json(res,200,await studyReply(body,request.signal)); }
                     catch (error) {
                         if (request.signal.aborted) return;
                         if (error instanceof TypeError) throw error;
+                        if (error.code==='AI_REQUIRED') return json(res,503,{error:error.message});
                         if (error.code==='AI_LIMIT' || error.code==='GROQ_LIMIT') return json(res,429,{error:'A cota da IA na nuvem foi atingida. Tente novamente mais tarde.'});
                         console.error('Tutor:', error.message);
                         const errorMessage = studyProvider()==='local-ai'

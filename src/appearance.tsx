@@ -1,24 +1,21 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Check, ChevronDown, Moon, Palette as PaletteIcon, Sun } from 'lucide-react';
+import { ChevronDown, Moon, Palette as PaletteIcon, Sun } from 'lucide-react';
 import { useStored } from './state';
 import './design/appearance.css';
 
-const palettes=[
-  ['forest','Verde floresta','Forest green'],['sage','Sálvia','Sage'],['ruby','Vermelho rubi','Ruby red'],
-  ['ocean','Azul oceano','Ocean blue'],['iris','Violeta íris','Iris violet'],['amber','Âmbar','Amber'],
-  ['teal','Turquesa','Turquoise'],['rose','Rosa fúcsia','Fuchsia pink'],['slate','Cinza ardósia','Slate gray'],
-  ['coral','Coral','Coral'],
-] as const;
-type Palette=typeof palettes[number][0];
-type Preferences={language:'pt'|'en';palette:Palette;still:boolean};
+const legacyColors={forest:'#d9fa76',sage:'#76b9ab',ruby:'#e24c58',ocean:'#55a3ec',iris:'#ae78eb',amber:'#dfa356',
+  teal:'#31bdbb',rose:'#dc69bd',slate:'#8194ad',coral:'#eb8066'} as const;
+type Palette=keyof typeof legacyColors;
+type Preferences={language:'pt'|'en';palette:Palette; color?:string;still:boolean};
 const defaults:Preferences={language:'pt',palette:'forest',still:false};
 const storage='estudyng.appearance.v1';
 function load():Preferences {
   try {
     const saved=JSON.parse(localStorage.getItem(storage)??'null');
-    const palette=palettes.find(([id])=>id===saved?.palette)?.[0]??defaults.palette;
-    return {language:saved?.language==='en'?'en':'pt',palette,still:saved?.still===true};
+    const palette=Object.hasOwn(legacyColors,saved?.palette)?saved.palette as Palette:defaults.palette;
+    const color=typeof saved?.color==='string'&&/^#[a-f\d]{6}$/i.test(saved.color)?saved.color:undefined;
+    return {language:saved?.language==='en'?'en':'pt',palette,color,still:saved?.still===true};
   } catch {return defaults;}
 }
 
@@ -40,7 +37,10 @@ export function AppearanceProvider({children}:{children:ReactNode}) {
     return()=>media.removeEventListener('change',update);
   },[]);
   useEffect(()=>{
-    document.documentElement.dataset.palette=preferences.palette;
+    const root=document.documentElement;
+    root.dataset.palette=preferences.color?'custom':preferences.palette;
+    if(preferences.color)root.style.setProperty('--identity-choice',preferences.color);
+    else root.style.removeProperty('--identity-choice');
     document.documentElement.dataset.theme=theme;
     document.documentElement.dataset.motion=reduced?'off':'on';
     document.documentElement.lang=preferences.language==='en'?'en':'pt-BR';
@@ -62,6 +62,7 @@ export function ThemeToggle() {
 export function AppearanceMenu() {
   const {preferences,reduced,update,t}=useAppearance();
   const menu=useRef<HTMLDetailsElement>(null);
+  const pickerId=useId();
   useEffect(()=>{
     function close(event:PointerEvent) {
       if(menu.current?.open&&!menu.current.contains(event.target as Node))menu.current.open=false;
@@ -79,12 +80,12 @@ export function AppearanceMenu() {
       <i className="appearance-trigger-icon"><PaletteIcon size={17}/></i><span>{t('Preferências','Settings')}</span><ChevronDown size={14} className="appearance-chevron"/>
     </summary>
     <div className="appearance-options">
-      <fieldset className="appearance-palettes"><legend>{t('Paleta de cores','Color palette')}</legend>
-        {palettes.map(([id,pt,en])=><label key={id} data-palette={id}>
-          <input type="radio" name="appearance-palette" checked={preferences.palette===id} onChange={()=>update({palette:id})}/>
-          <i className="appearance-swatch" aria-hidden="true">{preferences.palette===id&&<Check size={15}/>}</i><span>{t(pt,en)}</span>
-        </label>)}
-      </fieldset>
+      <div className="appearance-color">
+        <label htmlFor={pickerId}>{t('Cor do site','Site color')}</label>
+        <input id={pickerId} type="color" value={preferences.color??legacyColors[preferences.palette]}
+          onInput={event=>update({color:event.currentTarget.value})}/>
+        <button className="btn tiny" type="button" onClick={()=>update({palette:'forest',color:undefined})}>{t('Restaurar cor original','Reset to original color')}</button>
+      </div>
       <label className="appearance-motion"><input type="checkbox" checked={preferences.still} onChange={event=>update({still:event.target.checked})}/>{t('Desligar animações','Turn off animations')}</label>
       {reduced&&!preferences.still&&<small>{t('Movimento reduzido pelo sistema.','Reduced motion from your system.')}</small>}
       <label className="appearance-language">{t('Idioma','Language')}<select value={preferences.language} onChange={event=>update({language:event.target.value as Preferences['language']})}>

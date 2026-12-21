@@ -393,11 +393,11 @@ function App({ account, logout, onProfile }: {account?: Account; logout?: () => 
       entrance?.cancel();
       window.scrollTo({top:0,behavior:'instant'});
       flushSync(()=>{setPath(next);setOpenGroup(null);});
-      if (reduced.matches || sameView || examLockRef.current) return;
+      if (reduced.matches || document.documentElement.dataset.motion==='off' || sameView || examLockRef.current) return;
       entrance=viewRef.current?.animate?.([
-        {opacity:0,translate:'0 24px',clipPath:'inset(7% 0 0 round 16px)'},
-        {opacity:1,translate:'0 0',clipPath:'inset(0 round 0px)'}
-      ],{duration:430,easing:'cubic-bezier(.18,.75,.23,1)'});
+        {opacity:.35,translate:'0 10px'},
+        {opacity:1,translate:'0 0'}
+      ],{duration:280,easing:'cubic-bezier(.18,.75,.23,1)'});
     };
     const reduceMotion=()=>{if (reduced.matches) entrance?.cancel();};
     const unavailable=()=>setStorage(true);

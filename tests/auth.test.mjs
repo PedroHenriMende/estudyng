@@ -143,6 +143,9 @@ test('link de acesso é único e a conta de professor tem permissões próprias'
         const cookie=response.headers.get('set-cookie').split(';')[0];
         const exam=await fetch(base+'/api/study/material',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({kind:'exam',topic:'História'})});
         assert.equal(exam.status,403);
+        const worksheet=await fetch(base+'/api/study',{method:'POST',headers:{cookie,'content-type':'application/json'},
+            body:JSON.stringify({mode:'worksheet',messages:[{role:'user',content:'Crie uma lista de História.'}]})});
+        assert.equal(worksheet.status,403);
         assert.equal((await send(base,'teacher',{role:'manager'},{cookie})).status,404);
         assert.equal((await send(base,'login',{...credentials,role:'teacher'})).status,401);
         const teacher={...registration,email:'professor@gmail.com',role:'teacher'};

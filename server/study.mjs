@@ -278,16 +278,17 @@ async function generateStudyText(source, instructions, input, worksheet, quantit
 
 function studyReferences(context, compact) {
     const pdf=context?.document;
+    const numbered=pdf?.kind!=='image'&&pdf?.kind!=='docx';
     const passages=Array.isArray(pdf?.passages)?pdf.passages.slice(0,6).flatMap(item=>
         Number.isInteger(item?.page)&&item.page>=1&&item.page<=200&&typeof item.text==='string'&&item.text.trim()
             ?[{page:item.page,text:item.text.trim().slice(0,850)}]:[]):[];
     const referenceLimit=compact&&passages.length?1800:6000;
     const reference=typeof context?.reference==='string'?context.reference.trim().slice(0,referenceLimit):'';
     return {
-        pages:new Set(passages.map(({page})=>page)),
+        pages:new Set(numbered?passages.map(({page})=>page):[]),
         blocks:[
-            ...(passages.length?['Trechos selecionados do PDF, com páginas numeradas a partir de 1:\n'+JSON.stringify({
-                name:typeof pdf.name==='string'?pdf.name.slice(0,160):'',passages
+            ...(passages.length?[(numbered?'Trechos selecionados do PDF, com páginas numeradas a partir de 1:':'Trechos de texto do arquivo anexado, sem paginação:')+'\n'+JSON.stringify({
+                name:typeof pdf.name==='string'?pdf.name.slice(0,160):'',passages:numbered?passages:passages.map(({text})=>({text}))
             })]:[]),
             ...(reference?['Material de referência fornecido:\n'+JSON.stringify(reference)]:[])
         ]
@@ -332,7 +333,10 @@ export async function studyReply({ mode, messages, context }, signal = new Abort
         throw new TypeError('Informe um objetivo de estudo de até 1.200 caracteres.');
     }
     const source = studyProvider();
-    if (source === 'library') return localReply(mode, messages);
+    if (source === 'library') {
+        if(context?.document?.passages?.length)throw Object.assign(new Error('Conecte a IA para usar o texto deste arquivo na resposta.'),{code:'AI_REQUIRED'});
+        return localReply(mode, messages);
+    }
     if (activeRequests >= (source==='local-ai'?1:2)) throw new Error('O assistente está ocupado.');
     const level = ['iniciante', 'intermediário', 'avançado'].includes(context?.level) ? context.level : 'iniciante';
     const stage = Object.hasOwn(stages, context?.stage) ? stages[context.stage] : stages.general;

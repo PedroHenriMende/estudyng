@@ -19,6 +19,7 @@
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/por": "1.0.0",
     "@uiw/react-codemirror": "^4.25.4",
+    "fflate": "0.8.4",
     "gsap": "3.15.1",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "6.5.438",

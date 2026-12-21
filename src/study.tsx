@@ -3,10 +3,10 @@ import type { FormEvent } from 'react';
 import { ArrowRight, ArrowUp, BookOpen, CalendarDays, ChevronRight, CircleCheck, CircleHelp, ClipboardList, Clock3, Download, ExternalLink, Globe2, Layers3, MessageCircle, Paperclip, Plus, Sparkles, Square } from 'lucide-react';
 import { api, completed, daysToExam, localEdition, useStored } from './state';
 import type { Progress } from './state';
-import type { StudyMessage, StudyMode, StudyProject, StudyQuestion, StudyReply, StudySession, StudyStage } from './study-types';
+import type { StudyMessage, StudyProject, StudyQuestion, StudyReply, StudySession, StudyStage } from './study-types';
 import { useStudyWorkspace } from './study-workspace';
 import { StudyProjects } from './study-projects';
-import type { StudyPdf } from './study-pdf';
+import type { StudyAttachment } from './study-pdf';
 import { StudyGames } from './study-games';
 import { QuestionPractice } from './question-practice';
 import { StudyLoader } from './design/study-motion';
@@ -20,9 +20,9 @@ const modes = [
   { id: 'chat', label: 'Conversar com a IA', icon: MessageCircle },
   { id: 'explain', label: 'Explicar', icon: BookOpen },
   { id: 'quiz', label: 'Treinar para prova', icon: CircleHelp },
-  { id: 'plan', label: 'Montar plano', icon: CalendarDays },
-  { id: 'worksheet', label: 'Criar lista para turma', icon: ClipboardList }
+  { id: 'plan', label: 'Montar plano', icon: CalendarDays }
 ] as const;
+type StudentMode=typeof modes[number]['id'];
 
 const stages = {
   general: 'Formação livre',
@@ -103,24 +103,23 @@ function Worksheet({text,questions}: {text:string;questions:StudyQuestion[]}) {
 export function StudyStudio({ progress, section, visible, projectRoute, sessionRoute, incoming }: {
   progress: Progress; section?:string; visible:boolean; projectRoute?:string; sessionRoute?:string; incoming?:string;
 }) {
-  const {t}=useAppearance();
+  const {t,reduced}=useAppearance();
   const [studyChoice,setStudyChoice]=useState<'java'|'other'>();
   const history = useStudyWorkspace<StudySession>('sessions','estudyng.sessions.v1');
   const workspace = useStudyWorkspace<StudyProject>('projects','estudyng.projects.v1');
   const [selectedProject, setProjectId] = useStored<string|null>('estudyng.project.active',null);
   const [level, setLevel] = useStored<Level>('estudyng.level.v1', 'iniciante');
   const [stage, setStage] = useState<StudyStage>('general');
-  const [quantity, setQuantity] = useState(5);
   const [source, setSource] = useState<StudyReply['source']>();
   const [localAvailable, setLocalAvailable] = useState<boolean>();
   const [active, setActive] = useStored<string|undefined>('estudyng.session.active',undefined);
   const [allChats,setAllChats]=useState(false);
-  const [mode, setMode] = useState<StudyMode>('chat');
+  const [mode, setMode] = useState<StudentMode>('chat');
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
   const [showResearch, setShowResearch] = useState(false);
   const [searchTopic, setSearchTopic] = useState('');
-  const [pdf, setPdf] = useState<StudyPdf>();
+  const [pdf, setPdf] = useState<StudyAttachment>();
   const [pdfProgress, setPdfProgress] = useState('');
   const [pdfError, setPdfError] = useState('');
   const [pending, setPending] = useState(false);
@@ -133,6 +132,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const request = useRef<AbortController>(null);
   const studio = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const promptField = useRef<HTMLDivElement>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const project = workspace.items.find(item=>item.id === selectedProject);
   const projectId = project?.id;
@@ -197,6 +197,12 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
 
   useEffect(() => () => { pdfRead.current?.abort();request.current?.abort(); }, []);
 
+  useEffect(()=>{
+    if(reduced)return;
+    const animation=promptField.current?.animate?.([{opacity:.65,translate:'0 4px'},{opacity:1,translate:'0 0'}],{duration:220,easing:'ease-out'});
+    return ()=>animation?.cancel();
+  },[mode,reduced]);
+
   useEffect(() => {
     const root = studio.current;
     if (!root || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -215,12 +221,13 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
 
   function focusComposer() {
     input.current?.focus({ preventScroll: true });
-    input.current?.scrollIntoView({ block: 'center', behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth' });
+    input.current?.scrollIntoView({ block: 'center', behavior:reduced?'instant':'smooth' });
   }
 
   function startSession(session?: StudySession) {
     setActive(session?.id);
-    setMode(session?.mode ?? 'chat');
+    setMode(session?.mode==='worksheet'?'chat':session?.mode??'chat');
+    pdfRead.current?.abort();pdfRead.current=null;setPdfProgress('');
     setStage(session?.stage ?? 'general');
     setReference(session?.reference ?? '');
     setPdf(undefined);
@@ -274,35 +281,35 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
     finally {setPlanning(false);}
   }
 
-  function choosePrompt(next: StudyMode, index:number) {
+  function choosePrompt(next: StudentMode, index:number) {
     setMode(next);
     setPrompt(examples[stage][index]);
     focusComposer();
   }
 
-  async function attachPdf(file: File) {
+  async function attachFile(file: File) {
+    if (pdfRead.current || busy.current) return;
     const controller = new AbortController();
     pdfRead.current = controller;
-    setPdfProgress('Lendo o PDF…');
+    setPdfProgress('Lendo o arquivo…');
     setPdfError('');
     try {
-      const { readStudyPdf } = await import('./study-pdf');
-      const document = await readStudyPdf(file, controller.signal, (page, total) => {
-        setPdfProgress('Reconhecendo texto da página ' + page + ' de ' + total + '…');
+      const { readStudyAttachment } = await import('./study-pdf');
+      const document = await readStudyAttachment(file, controller.signal, (page, total) => {
+        setPdfProgress(total===1?'Reconhecendo texto…':'Reconhecendo texto da página ' + page + ' de ' + total + '…');
       });
       if (!controller.signal.aborted) setPdf(document);
     } catch (reason) {
-      if (!controller.signal.aborted) setPdfError(reason instanceof Error ? reason.message : 'Não foi possível abrir o PDF.');
+      if (!controller.signal.aborted) setPdfError(reason instanceof Error ? reason.message : 'Não foi possível abrir o arquivo.');
     } finally {
-      pdfRead.current = null;
-      setPdfProgress('');
+      if (pdfRead.current===controller) {pdfRead.current = null;setPdfProgress('');}
     }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const text = prompt.trim() || (pdf ? 'Use o PDF anexado como base para a atividade.' : '');
-    if (!text || busy.current || readingPdf || !history.ready || conversationFull) return;
+    const text = prompt.trim() || (pdf ? 'Use o arquivo anexado como base para a atividade.' : '');
+    if (!text || busy.current || pdfRead.current || !history.ready || conversationFull) return;
     busy.current = true;
     const controller=new AbortController();
     request.current=controller;
@@ -321,14 +328,13 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
       const reply = await api<StudyReply>('study', {
         mode,
         messages: nextMessages.slice(-9).map(message => ({ role: message.role, content: message.text.slice(0, 6000) })),
-        context: { level, stage, quantity, reference:[project && `Projeto: ${project.title}\nObjetivo: ${project.goal}`,reference].filter(Boolean).join('\n\n').slice(0,6000), document, research:researchQuery || undefined, ...performance }
+        context: { level, stage, reference:[project && `Projeto: ${project.title}\nObjetivo: ${project.goal}`,reference].filter(Boolean).join('\n\n').slice(0,6000), document, research:researchQuery || undefined, ...performance }
       },controller.signal);
       controller.signal.throwIfAborted();
       setSource(reply.source);
       if (reply.source === 'local-ai') setLocalAvailable(true);
       const assistant: StudyMessage = {
         role: 'assistant', text: reply.text, questions: reply.questions,
-        presentation: mode==='worksheet'?'worksheet':undefined,
         research:reply.research
       };
       history.save({ ...next, messages: [...nextMessages, assistant] });
@@ -414,33 +420,38 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
             {modes.map(option => <button key={option.id} type="button" aria-pressed={mode === option.id}
               disabled={pending} onClick={() => setMode(option.id)}><option.icon size={16}/>{option.label}</button>)}
           </div>
-          <div className="study-prompt-field" data-thinking={pending}>
+          <div className="study-prompt-field" data-thinking={pending} ref={promptField}>
           <span className="study-prompt-orb" aria-hidden="true"><i/><i/><i/></span>
           <textarea ref={input} aria-label="Seu objetivo de estudo" value={prompt} onChange={event => setPrompt(event.target.value)}
+            onPaste={event=>{
+              const file=Array.from(event.clipboardData.files).find(item=>/^image\/(png|jpeg|webp)$/i.test(item.type));
+              if(!file||localEdition||pending||readingPdf)return;
+              event.preventDefault();void attachFile(file);
+            }}
             onKeyDown={event => {
               if (mode==='chat' && event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={mode==='worksheet'?'Informe a disciplina, a série e o tema da lista…':mode==='chat'?'Envie uma dúvida ou continue a conversa…':'Qual matéria ou tema você quer estudar?'}
+            placeholder={mode==='chat'?'Envie uma dúvida ou continue a conversa…':'Qual matéria ou tema você quer estudar?'}
             maxLength={1200} disabled={pending} />
           </div>
-          {canAttach && <div className="study-pdf">
-            {pdf && cloudProvider && <span>Os trechos usados na atividade serão enviados à {cloudProvider}.</span>}
+          {!localEdition && <div className="study-pdf">
+            {pdf && cloudProvider && <span>Apenas os trechos de texto usados na atividade serão enviados à {cloudProvider}.</span>}
             {pdf && <span className="study-pdf-file" title={pdf.name}>
-              {pdf.name} · {pdf.pageCount} {pdf.pageCount === 1 ? 'página' : 'páginas'}
-              {pdf.ocrPages > 0 && ' · OCR em ' + pdf.ocrPages + (pdf.ocrPages === 1 ? ' página' : ' páginas')}
+              {pdf.name} · {pdf.kind==='pdf'?`${pdf.pageCount} ${pdf.pageCount===1?'página':'páginas'}`:pdf.kind==='image'?'Imagem com texto reconhecido':'Documento Word'}
+              {pdf.kind==='pdf'&&pdf.ocrPages > 0 && ' · OCR em ' + pdf.ocrPages + (pdf.ocrPages === 1 ? ' página' : ' páginas')}
             </span>}
             <div className="study-pdf-actions">
               <label className="study-pdf-picker">
-                <input type="file" accept="application/pdf,.pdf" aria-label={pdf ? 'Trocar PDF' : 'Anexar PDF'}
+                <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" aria-label={pdf ? 'Trocar arquivo' : 'Anexar arquivo'}
                   disabled={pending || readingPdf} onChange={event => {
                     const file = event.currentTarget.files?.[0];
                     event.currentTarget.value = '';
-                    if (file) void attachPdf(file);
+                    if (file) void attachFile(file);
                   }}/>
-                <Paperclip size={16} aria-hidden="true"/>{pdf ? 'Trocar PDF' : 'Anexar PDF'}
+                <Paperclip size={16} aria-hidden="true"/>{pdf ? 'Trocar arquivo' : 'Anexar arquivo'}
               </label>
               {pdf && <button type="button" className="btn tiny" disabled={pending || readingPdf}
                 onClick={() => { setPdf(undefined); setPdfError(''); }}>Remover</button>}
@@ -449,6 +460,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
                 setPdfProgress('Cancelando a leitura…');
               }}>Cancelar leitura</button>}
             </div>
+            {!pdf&&!readingPdf&&<small>PDF, Word (.docx), PNG, JPEG ou WebP. Você também pode colar um print no campo da mensagem.</small>}
             {readingPdf && <span className="study-loading-line" role="status"><StudyLoader variant="trace"/>{pdfProgress}</span>}
             {pdfError && <span className="study-error" role="alert">{pdfError}</span>}
           </div>}
@@ -475,9 +487,6 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
               <label className="study-level">Dificuldade <select value={level} disabled={pending} onChange={event => setLevel(event.target.value as Level)}>
                 <option value="iniciante">Iniciante</option><option value="intermediário">Intermediária</option><option value="avançado">Avançada</option>
               </select></label>
-              {mode==='worksheet'&&source&&source!=='library'&&<label className="study-level">Questões <select value={quantity} disabled={pending} onChange={event=>setQuantity(Number(event.target.value))}>
-                {[3,5,8,10].map(count=><option key={count} value={count}>{count}</option>)}
-              </select></label>}
             </div>
             {pending ? <button className="study-send study-stop" type="button" aria-label="Parar resposta" onClick={()=>request.current?.abort()}><Square size={17} fill="currentColor"/></button>
               : <button className="study-send" type="submit" disabled={!history.ready || conversationFull || readingPdf || (!prompt.trim() && !pdf)} aria-label="Enviar objetivo"><ArrowUp size={20}/></button>}
@@ -491,7 +500,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
         {performance.total > 0 && <p className="study-note"><CircleCheck size={15}/> {performance.correct} de {performance.total} questões corretas nesta sessão</p>}
         {!session && <div className="study-suggestions" aria-label="Sugestões para começar">
           {modes.slice(1).map((option, index) => <button key={option.id} type="button" disabled={pending} onClick={() => choosePrompt(option.id,index)}>
-            <option.icon size={16}/>{['Exemplo de explicação', 'Exemplo para prova', 'Revisar em 30 min', 'Exemplo de lista'][index]}<ChevronRight size={14}/>
+            <option.icon size={16}/>{['Exemplo de explicação', 'Exemplo para prova', 'Revisar em 30 min'][index]}<ChevronRight size={14}/>
           </button>)}
         </div>}
       </section>

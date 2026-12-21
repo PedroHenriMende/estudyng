@@ -2,6 +2,7 @@ import { getDocument, GlobalWorkerOptions, OPS, PasswordResponses } from 'pdfjs-
 import type { PDFPageProxy } from 'pdfjs-dist';
 import type { Worker } from 'tesseract.js';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { unzipSync } from 'fflate';
 
 const maxFileBytes = 20 * 1024 * 1024;
 const maxPages = 200;
@@ -14,7 +15,22 @@ const imageOperators = new Set([
 const excludedWords = new Set('uma umas uns para por com sem fazer gere criar crie prepare questao questoes lista exercicio exercicios gabarito ensino ano sobre deste desse este esse isso assunto tema pdf apostila edital material baseada baseado base conteudo treino prova quero gostaria nivel turma explique estude explicacao mais menos resposta respostas use anexado anexo atividade'.split(' '));
 
 type Passage = { page: number; text: string; terms: Set<string> };
-export type StudyPdf = { name: string; pageCount: number; ocrPages: number; passages: Passage[] };
+export type StudyAttachment = { kind:'pdf'|'image'|'docx'; name: string; pageCount: number; ocrPages: number; passages: Passage[] };
+export type StudyPdf = StudyAttachment & {kind:'pdf'};
+
+function passagesFrom(text:string,page:number) {
+  const passages:Passage[]=[];
+  let offset=0;
+  while(offset<text.length) {
+    let end=Math.min(offset+chunkLength,text.length);
+    const lastSpace=text.lastIndexOf(' ',end);
+    if(end<text.length&&lastSpace>offset+chunkLength/2)end=lastSpace;
+    const part=text.slice(offset,end).trim();
+    if(part)passages.push({page,text:part,terms:termsOf(part)});
+    offset=end;
+  }
+  return passages;
+}
 
 function termsOf(text: string) {
   const words = text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]{3,}/gu) ?? [];
@@ -84,7 +100,7 @@ async function recognizePage(page: PDFPageProxy, worker: Worker, signal: AbortSi
 }
 
 export async function readStudyPdf(file: File, signal: AbortSignal, onOcrPage: (page: number, total: number) => void): Promise<StudyPdf> {
-  if (!file.name.toLowerCase().endsWith('.pdf')) throw new Error('Selecione um arquivo PDF.');
+  if (file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf')) throw new Error('Selecione um arquivo PDF.');
   if (file.size > maxFileBytes) throw new Error('O PDF pode ter até 20 MB.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   signal.throwIfAborted();
@@ -92,7 +108,14 @@ export async function readStudyPdf(file: File, signal: AbortSignal, onOcrPage: (
     throw new Error('O arquivo selecionado não é um PDF válido.');
   }
   GlobalWorkerOptions.workerSrc = workerUrl;
-  const task = getDocument({ data: bytes, enableXfa: false, useSystemFonts: false });
+  const assets = new URL('pdf-data/',new URL(import.meta.env.BASE_URL,location.href));
+  const task = getDocument({ data: bytes, enableXfa: false,
+    cMapUrl:new URL('cmaps/',assets).href, standardFontDataUrl:new URL('standard_fonts/',assets).href,
+    iccUrl:new URL('iccs/',assets).href, wasmUrl:new URL('wasm/',assets).href });
+  let destruction:Promise<void>|undefined;
+  const destroy=()=>{destruction??=task.destroy().catch(()=>{});return destruction;};
+  const abort=()=>{void destroy();};
+  signal.addEventListener('abort',abort,{once:true});
   let requiresPassword = false;
   let worker: Worker | undefined;
   task.onPassword = (resume: (value: Error) => void, reason: number) => {
@@ -132,20 +155,12 @@ export async function readStudyPdf(file: File, signal: AbortSignal, onOcrPage: (
       page.cleanup();
       totalLength += text.length;
       if (totalLength > maxTextLength) throw new Error('O texto do PDF é muito longo. Envie apenas os capítulos que você quer estudar.');
-      let offset = 0;
-      while (offset < text.length) {
-        let end = Math.min(offset + chunkLength, text.length);
-        const lastSpace = text.lastIndexOf(' ', end);
-        if (end < text.length && lastSpace > offset + chunkLength / 2) end = lastSpace;
-        const part = text.slice(offset, end).trim();
-        if (part) passages.push({ page:pageNumber, text:part, terms:termsOf(part) });
-        offset = end;
-      }
+      passages.push(...passagesFrom(text,pageNumber));
     }
     if (!passages.some(passage => /\p{L}{2}/u.test(passage.text))) {
       throw new Error('Não encontrei texto legível no PDF. Tente uma digitalização mais nítida ou cole suas anotações.');
     }
-    return { name:file.name, pageCount:document.numPages, ocrPages, passages };
+    return { kind:'pdf',name:file.name, pageCount:document.numPages, ocrPages, passages };
   } catch (error) {
     if (requiresPassword) throw new Error('O PDF está protegido por senha. Selecione uma cópia que possa ser aberta sem senha.');
     if (error instanceof Error && ['InvalidPDFException', 'MissingPDFException', 'UnknownErrorException'].includes(error.name)) {
@@ -153,11 +168,68 @@ export async function readStudyPdf(file: File, signal: AbortSignal, onOcrPage: (
     }
     throw error;
   } finally {
-    await Promise.all([task.destroy(),worker?.terminate()]);
+    signal.removeEventListener('abort',abort);
+    await Promise.all([destroy(),worker?.terminate().catch(()=>{})]);
   }
 }
 
-export function pdfContext(pdf: StudyPdf, prompt: string, recentTopic = '') {
+export async function readStudyAttachment(file:File,signal:AbortSignal,onOcrPage:(page:number,total:number)=>void):Promise<StudyAttachment> {
+  if(file.size>maxFileBytes)throw new Error('O arquivo pode ter até 20 MB.');
+  if(/\.pdf$/i.test(file.name)||file.type==='application/pdf')return readStudyPdf(file,signal,onOcrPage);
+  let kind:'image'|'docx';
+  let text:string;
+  if(/\.docx$/i.test(file.name)) {
+    kind='docx';
+    try {
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      signal.throwIfAborted();
+      const path='word/document.xml';
+      const extracted=unzipSync(bytes,{filter:entry=>entry.name===path&&entry.originalSize<=5_000_000})[path];
+      if(!extracted)throw new Error();
+      const xml=new TextDecoder().decode(extracted);
+      if(/<!DOCTYPE/i.test(xml))throw new Error();
+      const book=new DOMParser().parseFromString(xml,'application/xml');
+      const namespace=book.documentElement.namespaceURI;
+      if(book.documentElement.localName!=='document'||!namespace)throw new Error();
+      text=Array.from(book.getElementsByTagNameNS(namespace,'p'),paragraph=>
+        Array.from(paragraph.getElementsByTagNameNS(namespace,'t'),run=>run.textContent).join('')).join('\n');
+    } catch {
+      signal.throwIfAborted();
+      throw new Error('Não foi possível ler o DOCX. Confira se é um documento do Word válido.');
+    }
+  } else if(/^image\/(?:png|jpeg|webp)$/i.test(file.type)||/\.(?:png|jpe?g|webp)$/i.test(file.name)) {
+    kind='image';
+    const bitmap=await createImageBitmap(file).catch(()=>{throw new Error('Não foi possível abrir a imagem. Use PNG, JPEG ou WebP.');});
+    const canvas=document.createElement('canvas');
+    let worker:Worker|undefined;
+    try {
+      signal.throwIfAborted();
+      const scale=Math.min(1,Math.sqrt(4_000_000/(bitmap.width*bitmap.height)),4096/Math.max(bitmap.width,bitmap.height));
+      canvas.width=Math.max(1,Math.floor(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.floor(bitmap.height*scale));
+      const context=canvas.getContext('2d');
+      if(!context)throw new Error('Não foi possível preparar a imagem.');
+      context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+      context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      onOcrPage(1,1);
+      worker=await startOcr(signal);
+      const {data}=await waitForOcr(worker.recognize(canvas),signal);
+      text=data.text;
+    } catch {
+      signal.throwIfAborted();
+      throw new Error('Não foi possível reconhecer o texto da imagem. Tente uma captura mais nítida.');
+    } finally {
+      bitmap.close();canvas.width=0;canvas.height=0;
+      await worker?.terminate().catch(()=>{});
+    }
+  } else throw new Error('Use PDF, DOCX ou uma imagem PNG, JPEG ou WebP.');
+  signal.throwIfAborted();
+  if(text.length>maxTextLength)throw new Error('O texto é muito longo. Envie apenas o trecho que quer estudar.');
+  if(!/\p{L}{2}/u.test(text))throw new Error('Não encontrei texto legível no arquivo. Tente outro arquivo ou cole suas anotações.');
+  return {kind,name:file.name,pageCount:1,ocrPages:kind==='image'?1:0,passages:passagesFrom(text.replace(/\s+/g,' ').trim(),1)};
+}
+
+export function pdfContext(pdf: StudyAttachment, prompt: string, recentTopic = '') {
   const query = termsOf(prompt);
   const weights = [...(query.size ? query : termsOf(recentTopic))].map(term => {
     const occurrence = pdf.passages.filter(passage => passage.terms.has(term)).length;
@@ -172,6 +244,7 @@ export function pdfContext(pdf: StudyPdf, prompt: string, recentTopic = '') {
   const selected = matches.length ? matches.slice(0, limit) :
     Array.from({length:limit}, (_, index) => ranked[Math.floor(index * ranked.length / limit)]);
   return {
+    kind:pdf.kind,
     name:pdf.name.slice(0, 160),
     passages:selected.sort((a, b) => a.index - b.index).map(({passage}) => ({page:passage.page, text:passage.text}))
   };
