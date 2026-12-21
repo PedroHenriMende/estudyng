@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { localReply, studyArtifact, studyReply } from './study.mjs';
+import { localReply, studyArtifact, studyProvider, studyReply } from './study.mjs';
 
 const formats={
     slides:'Abra com um objetivo concreto. Apresente os conceitos em sequência, com pelo menos um exemplo resolvido, uma atividade com resposta nas notas e uma revisão final. Use frases ou tópicos curtos em body. Em notes, aprofunde a explicação e coloque a resolução das atividades. Use os layouts cover, intro, example, exercise, code e review conforme a função de cada slide. Use code somente quando o corpo for código.',
@@ -103,6 +103,26 @@ function sectionsFromArtifact(data,kind,count,topic,pages) {
     return {id:randomUUID(),title:content(data.title,100)||content(topic,100),kind,sections};
 }
 
+function assessmentFromArtifact(data, kind, style, count, topic) {
+    if(!Array.isArray(data?.questions)||data.questions.length!==count)return null;
+    const questions=[];
+    const prompts=new Set();
+    for(const entry of data.questions) {
+        const prompt=content(entry?.prompt,1500),feedback=content(entry?.feedback,1600);
+        if(!prompt||!feedback||prompts.has(searchKey(prompt))||!Array.isArray(entry.options))return null;
+        const options=entry.options.map(option=>content(option,400));
+        const {correct}=entry;
+        if(options.length===0) {
+            if(style==='objective'||correct!==-1)return null;
+        } else if(style==='written'||options.length<2||options.length>5||options.some(option=>!option)||
+            !Number.isInteger(correct)||correct<0||correct>=options.length||!uniqueOptions({options}))return null;
+        prompts.add(searchKey(prompt));
+        questions.push(balanceOptions({prompt,options,correct,feedback}));
+    }
+    if(style==='mixed'&&(!questions.some(question=>question.correct===-1)||!questions.some(question=>question.correct>=0)))return null;
+    return {id:randomUUID(),title:content(topic,100),kind,sections:[],questions};
+}
+
 export async function generateMaterial({kind,topic,reference,stage,quantity,style,document}, teacher, signal) {
     const assessment=kind==='exam'||kind==='quiz'||kind==='game';
     const deckKind=kind==='memory-deck'?'memory':kind==='quiz-deck'?'quiz':null;
@@ -135,6 +155,16 @@ export async function generateMaterial({kind,topic,reference,stage,quantity,styl
     const prompt=assessment
         ? `${objective} Tema e objetivos: ${topic}. Crie uma ${kind==='exam'?'prova':'atividade'} exigente. Use situações novas e combine raciocínio, aplicação e interpretação. Para alternativas, use distratores baseados em erros verossímeis, extensão e estrutura similares, uma única resposta defensável e gabarito comentado. Resolva cada questão e confira todas as alternativas antes de devolver. Quando houver frações, simplifique-as para descartar alternativas de mesmo valor. Evite pistas de comprimento, opções absurdas e «todas as anteriores». Nas discursivas, peça justificativa e inclua critérios de correção.`
         : `Crie ${formats.trail} sobre: ${topic}. Devolva apenas JSON com {"title":"título curto","sections":[{"title":"título","body":"texto"}]}. Use de 4 a 7 seções. Se houver material fornecido, indique os trechos ou páginas que sustentam as afirmações e sinalize lacunas.`;
+    if(assessment&&studyProvider()==='cloudflare') {
+        const count=[3,5,8,10].includes(quantity)?quantity:5;
+        const assessmentStyle=kind==='game'||style==='objective'?'objective':style==='written'?'written':'mixed';
+        return studyArtifact({
+            name:'estudyng_assessment',schema:object({questions:list(object({prompt:field,options:list(field),correct:{type:'integer'},feedback:field}))}),
+            tokens:Math.max(4400,count*650),context,
+            instructions:`Crie exatamente ${count} questões únicas. Nas objetivas, forneça de duas a cinco alternativas e em correct o índice da correta a partir de zero. Nas discursivas, use options vazio, correct -1 e inclua a resposta esperada e os critérios de correção em feedback. No formato misto, inclua ao menos uma de cada tipo. Escreva gabaritos concisos.`,
+            prompt,validate:data=>assessmentFromArtifact(data,kind,assessmentStyle,count,topic)
+        },signal);
+    }
     const ai=await studyReply({mode:assessment?'worksheet':'chat',messages:[{role:'user',content:prompt}],context},signal);
     if(ai.source==='library') {
         if(kind!=='trail')throw Object.assign(new Error('É necessário conectar a IA para gerar este material.'),{code:'AI_REQUIRED'});

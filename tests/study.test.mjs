@@ -52,6 +52,32 @@ test('biblioteca local oferece correção, plano e continuidade do tema', async 
     assert.equal((await send(request('unknown', 'Java'))).status, 400);
 });
 
+test('prova no Workers AI recupera uma geração incompleta e mantém o gabarito',async t=>{
+    const settings={CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_AI_TOKEN:'simulado'};
+    for(const [key,value] of Object.entries(settings)) {
+        const previous=process.env[key];
+        t.after(()=>{if(previous===undefined)delete process.env[key];else process.env[key]=previous;});
+        process.env[key]=value;
+    }
+    const questions=[
+        {prompt:'Qual organela realiza a fotossíntese?',options:['Mitocôndria','Cloroplasto'],correct:1,feedback:'O cloroplasto capta a luz.'},
+        {prompt:'Explique a conversão de energia no processo.',options:[],correct:-1,feedback:'Identifique luz e energia química.'},
+        {prompt:'Qual gás é consumido?',options:['Oxigênio','Dióxido de carbono'],correct:1,feedback:'O carbono entra no processo pelo CO₂.'}
+    ];
+    let attempts=0;
+    t.mock.method(globalThis,'fetch',async (_url,init)=>{
+        const body=JSON.parse(init.body);
+        assert.equal(body.response_format.json_schema.properties.questions.type,'array');
+        const result=attempts++===0?questions.slice(0,2):questions;
+        return Response.json({success:true,result:{response:JSON.stringify({questions:result})}});
+    });
+    const exam=await generateMaterial({kind:'exam',topic:'Fotossíntese',quantity:3,style:'mixed'},true);
+    assert.equal(attempts,2);
+    assert.equal(exam.questions[0].options[exam.questions[0].correct],'Cloroplasto');
+    assert.deepEqual(exam.questions[1],questions[1]);
+    assert.equal(exam.questions[2].options[exam.questions[2].correct],'Dióxido de carbono');
+});
+
 test('provedor recebe contexto adaptativo e devolve perguntas estruturadas', async t => {
     const original = process.env.OPENAI_API_KEY;
     process.env.OPENAI_API_KEY = 'mock-for-test';
