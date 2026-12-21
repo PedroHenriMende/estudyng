@@ -137,7 +137,7 @@ export async function generateMaterial({kind,topic,reference,stage,quantity,styl
         : `Crie ${formats.trail} sobre: ${topic}. Devolva apenas JSON com {"title":"título curto","sections":[{"title":"título","body":"texto"}]}. Use de 4 a 7 seções. Se houver material fornecido, indique os trechos ou páginas que sustentam as afirmações e sinalize lacunas.`;
     const ai=await studyReply({mode:assessment?'worksheet':'chat',messages:[{role:'user',content:prompt}],context},signal);
     if(ai.source==='library') {
-        if(kind!=='trail')throw new Error('É necessário conectar a IA para gerar este material.');
+        if(kind!=='trail')throw Object.assign(new Error('É necessário conectar a IA para gerar este material.'),{code:'AI_REQUIRED'});
         const summary=localReply('explain',[{role:'user',content:topic}]);
         const match=summary.questions.length>0;
         return {id:randomUUID(),title:topic.trim().slice(0,100),kind,source:'library',sections:[
