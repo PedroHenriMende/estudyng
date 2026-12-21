@@ -88,6 +88,10 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
     const streams=createClassroomStreams(code=>auth.liveClassroom(code));
     const cleanup=()=>Promise.all([auth.purgeUnverified(),auth.purgeClassrooms()]).catch(error=>console.error('Limpeza de dados expirados:',error.code??error.name));
     const app = createServer(async(req,res)=>{
+        res.setHeader('X-Content-Type-Options','nosniff');
+        res.setHeader('Referrer-Policy','no-referrer');
+        res.setHeader('X-Frame-Options','DENY');
+        res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
         try {
             const url = new URL(req.url,'http://localhost');
             const path = url.pathname;
@@ -140,7 +144,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                         });
                     }
                     if (user.role==='manager' && !profile && !managerRoute) return json(res,403,{error:'O perfil de gerente tem acesso apenas ao painel da gerência.'});
-                    if (user.teacherMode && !profile && !hostRoute && !['/api/class-game/share','/api/study/material','/api/study/workspace/materials'].includes(path))
+                    if (user.teacherMode && !profile && !hostRoute && !['/api/class-game/share','/api/study','/api/study/material','/api/study/workspace/materials','/api/study/workspace/sessions'].includes(path))
                         return json(res,403,{error:'Recurso exclusivo da área do aluno.'});
                 }
                 if (path==='/api/exercises' && req.method==='GET') return json(res,200,publicCatalog);
@@ -277,7 +281,7 @@ export function createApp({ databasePath, auth = createAuth(databasePath), secur
                 let target;
                 if (user?.role==='manager') target='/gerente/painel';
                 else if (managerPage) target=user?'/dashboard':'/gerente/entrar';
-                else if (user?.teacherMode) target=path.replace(/\/$/,'')==='/professor/sala'?'/professor/sala':'/professor';
+                else if (user?.teacherMode) target=/^\/professor\/(?:sala|tutor|apresentacoes|materiais|provas)\/?$/.test(path)?path.replace(/\/$/,''):'/professor';
                 else if (user && /^\/professor(?:\/|$)/.test(path)) target='/dashboard';
                 else target=user || ['/cadastro','/professor/entrar'].includes(path)?path.replace(/\/$/,''):/^\/professor(?:\/|$)/.test(path)?'/professor/entrar':'/entrar';
                 return res.writeHead(302,{Location:'/#'+target,'Cache-Control':'no-store'}).end();

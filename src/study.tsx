@@ -113,7 +113,8 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const [quantity, setQuantity] = useState(5);
   const [source, setSource] = useState<StudyReply['source']>();
   const [localAvailable, setLocalAvailable] = useState<boolean>();
-  const [active, setActive] = useState<string>();
+  const [active, setActive] = useStored<string|undefined>('estudyng.session.active',undefined);
+  const [allChats,setAllChats]=useState(false);
   const [mode, setMode] = useState<StudyMode>('chat');
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
@@ -137,8 +138,11 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const projectId = project?.id;
   const sessions = history.items.filter(item=>item.projectId===projectId);
   const session = sessions.find(item => item.id === active);
+  const visibleSessions=allChats?history.items:sessions;
   const messages = session?.messages ?? [];
-  const conversationFull = messages.length >= conversationLimit;
+  const lastMessage = messages.at(-1);
+  const retryingMessage = lastMessage?.role === 'user' && lastMessage.text === prompt.trim();
+  const conversationFull = messages.length >= conversationLimit || (messages.length === conversationLimit - 1 && !retryingMessage);
   const performance = score(messages);
   const days = daysToExam();
   const javaDone = completed(progress).size;
@@ -148,11 +152,12 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
   const gamesPage=section==='minijogos';
   const workspacePage=Boolean(section)&&!gamesPage;
   const homePage=!section;
+  const projectsPage=section==='projetos';
 
   const projectExists=workspace.items.some(item=>item.id===projectRoute);
   useEffect(()=>{
     if (projectRoute && projectExists) {
-      setProjectId(projectRoute);setActive(undefined);
+      setProjectId(projectRoute);
     }
   },[projectRoute,projectExists,setProjectId]);
 
@@ -230,7 +235,21 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
 
   function selectProject(id?: string) {
     setProjectId(id ?? null);
-    startSession();
+    setAllChats(false);
+    startSession(history.items.find(item=>item.projectId===(id||undefined)));
+  }
+
+  function openChat(item?:StudySession) {
+    if(item)setProjectId(item.projectId??null);
+    startSession(item);
+    if(section!=='tutor')location.hash='#/dashboard/tutor';
+  }
+
+  function exportBackup() {
+    const file=new Blob([JSON.stringify({version:1,exportedAt:new Date().toISOString(),conversations:history.items,projects:workspace.items},null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(file),link=document.createElement('a');
+    link.href=url;link.download='estudyng-backup-'+new Date().toISOString().slice(0,10)+'.json';link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
   async function generateTrail(item:StudyProject,openAfter=false) {
@@ -290,9 +309,13 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
     setPending(true);
     setError('');
     const researchQuery = showResearch ? searchTopic.trim() : '';
-    const nextMessages: StudyMessage[] = [...messages, { role: 'user', text, ...(researchQuery && {researchQuery}) }];
+    const last=messages.at(-1);
+    const nextMessages: StudyMessage[] = last?.role==='user'&&last.text===text&&last.researchQuery===(researchQuery||undefined)
+      ?messages:[...messages, { role: 'user', text, ...(researchQuery && {researchQuery}) }];
     const id = session?.id ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(36)).join('-');
     const next = { id, title: session?.title ?? text.slice(0, 80), mode, stage, reference, projectId };
+    history.save({...next,messages:nextMessages});
+    setActive(next.id);
     try {
       const document = pdf ? (await import('./study-pdf')).pdfContext(pdf, text, session?.title) : undefined;
       const reply = await api<StudyReply>('study', {
@@ -355,8 +378,8 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
       <a href="#/materiais"><ClipboardList size={16}/> Gerar material</a>
     </nav>
 
-    <div className="studio-workspace" hidden={!workspacePage}>
-      <section className="study-main" aria-labelledby="study-title" data-study-reveal>
+    <div className={'studio-workspace'+(projectsPage?' studio-workspace-projects':'')} hidden={!workspacePage}>
+      <section className="study-main" hidden={projectsPage} aria-labelledby="study-title" data-study-reveal>
         <div className="studio-section-heading">
           <div><span className="studio-icon tutor-icon"><Sparkles size={20}/></span><div><h2 id="study-title">Seu tutor de estudos</h2>{project && <p className="study-active-project">{project.title}</p>}</div></div>
           {source && <span className="studio-status"><i/>{cloudProvider ? 'IA na nuvem · ' + cloudProvider : source==='local-ai'?'IA local · Ollama':source==='ai'?'IA conectada':'Biblioteca local'}</span>}
@@ -474,7 +497,7 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
       </section>
 
       <aside className="studio-aside">
-        <StudyProjects projects={workspace.items} selected={projectId} onSelect={selectProject} onSave={workspace.save}
+        <div hidden={!projectsPage}><StudyProjects projects={workspace.items} selected={projectId} onSelect={selectProject} onSave={workspace.save}
           disabled={!workspace.ready || pending || readingPdf || planning} onGenerate={localEdition?undefined:generateTrail} onStudy={topic=>{
             startSession(); setMode('explain'); setPrompt('Me ajude a estudar esta etapa da minha trilha: ' + topic);
             if(section!=='tutor')location.hash='#/dashboard/tutor';
@@ -482,12 +505,14 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
             startSession(); setMode('plan'); setPrompt('Sugira uma trilha de estudo em etapas para o projeto '+item.title+(item.goal?' com este objetivo: '+item.goal:'.'));
             if(section!=='tutor')location.hash='#/dashboard/tutor';
           }}/>
+        {project&&<button className="btn" type="button" onClick={()=>openChat(session??sessions[0])}>Abrir chat do projeto</button>}
+        </div>
         {planning&&<p role="status" className="study-note">Gerando etapas da trilha…</p>}
         {planError&&<p role="alert" className="study-note study-error">{planError}</p>}
         {planNotice&&<p role="status" className="study-note">{planNotice}</p>}
         {workspace.error && <p className="study-note study-error" role="alert">{workspace.error} <button className="btn tiny" type="button" onClick={workspace.retry}>Tentar novamente</button></p>}
         {workspace.syncing && <p className="study-note study-loading-line" role="status"><StudyLoader variant="dots"/> Salvando projeto…</p>}
-        <section className="studio-sessions studio-subjects" id="materias" tabIndex={-1} aria-labelledby="subjects-title" data-study-reveal>
+        <section hidden={projectsPage} className="studio-sessions studio-subjects" id="materias" tabIndex={-1} aria-labelledby="subjects-title" data-study-reveal>
           <h2 id="subjects-title"><BookOpen size={17}/> Explorar matérias</h2>
           <div className="studio-subject-list">
             {subjects.map(([label,question])=><button type="button" key={label} disabled={pending} onClick={()=>{
@@ -505,12 +530,14 @@ export function StudyStudio({ progress, section, visible, projectRoute, sessionR
           <a href="#/java">Preparação para a prova <ArrowRight size={16}/></a>
         </section>}
         <section className="studio-sessions" data-study-reveal>
-          <div><h2><Layers3 size={17}/> Conversas</h2><button type="button" title="Nova conversa" aria-label="Nova conversa" disabled={pending || readingPdf} onClick={() => startSession()}><Plus size={19}/></button></div>
+          <div><h2><Layers3 size={17}/> Conversas</h2><button type="button" title="Nova conversa" aria-label="Nova conversa" disabled={pending || readingPdf} onClick={() => openChat()}><Plus size={19}/></button></div>
+          <label><input type="checkbox" checked={allChats} onChange={event=>setAllChats(event.target.checked)}/> Mostrar todas as conversas</label>
+          <p><button className="btn tiny" type="button" disabled={!history.items.length&&!workspace.items.length} onClick={exportBackup}>Baixar backup</button></p>
           {!history.ready && !history.error && <p className="study-loading-line" role="status"><StudyLoader variant="dots"/> Carregando suas conversas…</p>}
           {history.syncing && <p className="study-loading-line" role="status"><StudyLoader variant="dots"/> Salvando conversa…</p>}
           {history.error && <p className="study-note study-error" role="alert">{history.error} <button className="btn tiny" type="button" onClick={history.retry}>Tentar novamente</button></p>}
-          {sessions.length ? <ul>{sessions.map(item => <li key={item.id}>
-            <button type="button" disabled={pending || readingPdf} aria-current={active === item.id ? 'true' : undefined} onClick={() => startSession(item)}>
+          {visibleSessions.length ? <ul>{visibleSessions.map(item => <li key={item.id}>
+            <button type="button" disabled={pending || readingPdf} aria-current={active === item.id ? 'true' : undefined} onClick={() => openChat(item)}>
               {item.title}<ChevronRight size={15}/>
             </button>
           </li>)}</ul> : history.ready && <p>{localEdition?'As conversas ficam neste navegador.':'As conversas ficam salvas na sua conta.'}</p>}

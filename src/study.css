@@ -61,6 +61,8 @@
 .study-jumps button:hover,.study-jumps button:focus-visible {background:var(--tint);color:var(--accent)}
 .study-jumps button svg {color:var(--accent)}
 .studio-workspace {display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .43fr); gap: 24px; margin-top: 27px; align-items: start}
+.studio-workspace-projects {grid-template-columns:minmax(0,1fr);max-width:820px;margin-inline:auto}
+.studio-workspace-projects .studio-aside>div>button {margin-top:10px}
 .study-main, .studio-sessions {
   min-width: 0; border: 1px solid var(--line); border-radius: 21px;
   background: var(--canvas); padding: 22px;

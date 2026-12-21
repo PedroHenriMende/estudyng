@@ -4,6 +4,10 @@
 [data-palette=ocean] {--identity-accent:#a1d9ff;--identity-dark:#091b35;--identity-mid:#294e8b;--identity-halo:#55a3ec;--identity-ink:#102549;--identity-strong:#205392}
 [data-palette=iris] {--identity-accent:#d9bdff;--identity-dark:#201036;--identity-mid:#503779;--identity-halo:#ae78eb;--identity-ink:#281342;--identity-strong:#643a9b}
 [data-palette=amber] {--identity-accent:#ffd38b;--identity-dark:#321805;--identity-mid:#775024;--identity-halo:#dfa356;--identity-ink:#371b08;--identity-strong:#834714}
+[data-palette=teal] {--identity-accent:#87f5ed;--identity-dark:#032b30;--identity-mid:#156c72;--identity-halo:#31bdbb;--identity-ink:#092e32;--identity-strong:#135d66}
+[data-palette=rose] {--identity-accent:#ffb3ec;--identity-dark:#350c32;--identity-mid:#7d2c6b;--identity-halo:#dc69bd;--identity-ink:#400b35;--identity-strong:#842464}
+[data-palette=slate] {--identity-accent:#d3e0f3;--identity-dark:#18212c;--identity-mid:#435266;--identity-halo:#8194ad;--identity-ink:#172131;--identity-strong:#455b77}
+[data-palette=coral] {--identity-accent:#ffbdab;--identity-dark:#3a1915;--identity-mid:#8a4635;--identity-halo:#eb8066;--identity-ink:#3f1a12;--identity-strong:#943c29}
 :root {
   --identity-paper:color-mix(in srgb,var(--identity-accent) 10%,white);
   --identity-line:color-mix(in srgb,var(--identity-mid) 25%,white);

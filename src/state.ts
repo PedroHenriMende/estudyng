@@ -37,6 +37,10 @@ export function useStored<T>(key:string,initial:T) {
   return [value,setValue] as const;
 }
 
+export class ApiError extends Error {
+  constructor(message:string,readonly status:number) {super(message);}
+}
+
 export async function api<T>(path:string,body?:object,signal?:AbortSignal):Promise<T> {
   if (import.meta.env.MODE==='live') {
     const { localRequest }=await import('./local');
@@ -48,7 +52,7 @@ export async function api<T>(path:string,body?:object,signal?:AbortSignal):Promi
   if (!response.ok) {
     if (response.status===401&&!path.startsWith('auth/')) window.dispatchEvent(new Event('estudyng.session.expired'));
     const json=await response.json().catch(()=>({error:'Servidor indisponível.'}));
-    throw new Error(json.error || 'Servidor indisponível.');
+    throw new ApiError(json.error || 'Servidor indisponível.',response.status);
   }
   return response.json();
 }

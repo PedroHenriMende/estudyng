@@ -156,14 +156,19 @@ test('link de acesso é único e a conta de professor tem permissões próprias'
         const {user}=await selected.json();
         assert.equal(user.role,'student');assert.equal(user.teacherMode,true);
         const headers={cookie:selected.headers.get('set-cookie').split(';')[0]};
-        for(const [session,expected] of [[{},'/#/professor/entrar'],[{cookie},'/#/dashboard'],[headers,'/#/professor/sala']]) {
-            const response=await fetch(base+'/professor/sala',{headers:session,redirect:'manual'});
-            assert.equal(response.headers.get('location'),expected);
+        for(const page of ['sala','tutor','apresentacoes','materiais','provas']) {
+            const route='/professor/'+page;
+            for(const [session,expected] of [[{},'/#/professor/entrar'],[{cookie},'/#/dashboard'],[headers,'/#'+route]]) {
+                const response=await fetch(base+route,{headers:session,redirect:'manual'});
+                assert.equal(response.headers.get('location'),expected);
+                assert.equal(response.headers.get('x-frame-options'),'DENY');
+            }
         }
         assert.equal((await fetch(base+'/api/manager/audit',{headers:{cookie}})).status,403);
         assert.equal((await (await fetch(base+'/api/auth/session',{headers:{cookie}})).json()).user.teacherMode,undefined);
         assert.equal((await (await fetch(base+'/api/auth/session',{headers})).json()).user.teacherMode,true);
         assert.equal((await fetch(base+'/api/study/workspace/projects',{headers})).status,403);
+        assert.equal((await fetch(base+'/api/study/workspace/sessions',{headers})).status,200);
         const path=base+'/api/study/workspace/materials', share=base+'/api/class-game/share';
         const item={id:'game-1',title:'Frações',kind:'game',sections:[],questions:[{prompt:'Quanto é a metade de 8?',options:['2','4','6'],correct:1,feedback:'Divida 8 por 2.'}]};
         const post=(url,body,session={})=>fetch(url,{method:'POST',headers:{'content-type':'application/json',...session},body:JSON.stringify(body)});

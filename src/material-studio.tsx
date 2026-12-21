@@ -77,10 +77,12 @@ async function renderVideo(material:Material,signal:AbortSignal) {
   } finally {stream.getTracks().forEach(track=>track.stop());}
 }
 
-export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck}:{teacher:boolean;onAsk?:(topic:string)=>void;classroom?:boolean;classroomDeck?:string}) {
+export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck,teacherView='materiais'}:{teacher:boolean;onAsk?:(topic:string)=>void;classroom?:boolean;classroomDeck?:string;
+  teacherView?:'apresentacoes'|'materiais'|'provas'}) {
   const {t}=useAppearance();
   const workspace=useStudyWorkspace<Material>('materials','estudyng.materials.v1');
-  const [kind,setKind]=useState<Kind>(teacher?'exam':'slides');
+  const available:Kind[]=!teacher?['slides','guide','video']:teacherView==='apresentacoes'?['slides']:teacherView==='provas'?['exam','quiz','game']:['guide','video'];
+  const [kind,setKind]=useState<Kind>(available[0]);
   const [topic,setTopic]=useState(()=>new URLSearchParams(location.hash.split('?')[1]??'').get('tema')?.slice(0,350)??'');
   const [pdf,setPdf]=useState<StudyPdf>();
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
@@ -89,7 +91,8 @@ export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck}:{te
   const [shared,setShared]=useState<{id:string;url:string}>();
   const abort=useRef<AbortController>(null);
   const current=workspace.items.find(item=>item.id===active);
-  const available=teacher?(['exam','quiz','game','slides','guide','video'] as const):(['slides','guide','video'] as const);
+  const listed=workspace.items.filter(item=>available.includes(item.kind));
+  const heading=teacher?(teacherView==='apresentacoes'?'Apresentações':teacherView==='provas'?'Provas e questionários':'Materiais da aula'):'Materiais de estudo';
   useEffect(()=>()=>abort.current?.abort(),[]);
 
   async function run(action:(signal:AbortSignal)=>Promise<void>) {
@@ -114,9 +117,9 @@ export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck}:{te
     requested={classroomDeck} ready={workspace.ready} error={workspace.error} retry={workspace.retry} syncing={workspace.syncing}/>;
   return <div className="material-studio">
     <header className="space-heading"><span className="space-mark">{teacher?<BookOpen/>:<Presentation/>}</span>
-      {teacher?<h2>Materiais da aula</h2>:<h1>Materiais de estudo</h1>}
-      <p>{teacher?'Crie avaliações e organize os materiais da turma.':'Transforme um tópico ou uma apostila em apresentação, guia ou roteiro.'}</p></header>
-    {workspace.ready&&<button className="btn" onClick={()=>setEditing('new')}>{t('Criar apresentação manualmente','Create a presentation manually')}</button>}
+      <h1>{heading}</h1>
+      <p>{teacherView==='provas'?'Monte provas, questionários ou jogos para a turma.':teacherView==='apresentacoes'?'Prepare seus slides e projete na Sala 3D.':'Transforme um tópico ou uma apostila em material de estudo.'}</p></header>
+    {workspace.ready&&available.includes('slides')&&<button className="btn" onClick={()=>setEditing('new')}>{t('Criar apresentação manualmente','Create a presentation manually')}</button>}
     {editing&&<SlideEditor key={editing} initial={current?.kind==='slides'&&editing===current.id?{...current,kind:'slides'}:undefined}
       onClose={()=>setEditing(undefined)} onSave={material=>{workspace.save(material);setActive(material.id);setSlide(0);setEditing(undefined);}}/>}
     {localEdition?<p className="notice">A geração de materiais com IA está disponível na edição com servidor.</p>:
@@ -142,7 +145,7 @@ export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck}:{te
           {busy&&<button type="button" className="btn" onClick={()=>abort.current?.abort()}>Cancelar</button>}
         </form>
         <div className="material-results">
-          <section className="panel pad"><h2>Seus materiais</h2>{workspace.items.length?<ul>{workspace.items.map(item=><li key={item.id}>
+          <section className="panel pad"><h2>Seus materiais</h2>{listed.length?<ul>{listed.map(item=><li key={item.id}>
             <button type="button" className="btn" aria-pressed={active===item.id} onClick={()=>{setActive(item.id);setSlide(0);setAnswers(false);}}>{item.title}</button></li>)}</ul>:<p>{workspace.ready?'Os materiais gerados aparecerão aqui.':'Carregando…'}</p>}</section>
           {current&&<article className="panel pad material-preview"><h2>{current.title}</h2>
             {current.kind==='slides'&&current.sections[slide]?<><SlideFrame key={slide} slide={current.sections[slide]}/>

@@ -22,7 +22,7 @@ const managerLogin = '#/gerente/entrar';
 const managerHome = '#/gerente/painel';
 const teacherLogin = '#/professor/entrar';
 const teacherHome = '#/professor';
-const isTeacherArea=(hash:string)=>hash===teacherHome||hash.split('?')[0]===teacherHome+'/sala';
+const isTeacherArea=(hash:string)=>/^#\/professor(?:\/(?:sala|tutor|apresentacoes|materiais|provas))?$/.test(hash.split('?')[0]);
 const isTeacherLogin=(hash:string)=>hash.split('?')[0]===teacherLogin;
 const isTeacherEntry=(hash:string)=>isTeacherLogin(hash)||new URLSearchParams(hash.split('?')[1]).get('perfil')==='professor';
 const recoveryPath = '#/recuperar-senha';

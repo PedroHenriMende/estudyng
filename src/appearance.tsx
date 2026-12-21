@@ -7,6 +7,8 @@ import './design/appearance.css';
 const palettes=[
   ['forest','Verde floresta','Forest green'],['sage','Sálvia','Sage'],['ruby','Vermelho rubi','Ruby red'],
   ['ocean','Azul oceano','Ocean blue'],['iris','Violeta íris','Iris violet'],['amber','Âmbar','Amber'],
+  ['teal','Turquesa','Turquoise'],['rose','Rosa fúcsia','Fuchsia pink'],['slate','Cinza ardósia','Slate gray'],
+  ['coral','Coral','Coral'],
 ] as const;
 type Palette=typeof palettes[number][0];
 type Preferences={language:'pt'|'en';palette:Palette;still:boolean};
