@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Download, FileText, Film, Gamepad2, Presentation, Sparkles } from 'lucide-react';
 import { api, localEdition } from './state';
 import type { StudyQuestion } from './study-types';
-import type { StudyPdf } from './study-pdf';
+import type { StudyAttachment } from './study-pdf';
 import { useStudyWorkspace } from './study-workspace';
 import { SlideEditor, SlideFrame } from './slide-editor';
 import type { Slide, Slides } from './slide-editor';
@@ -84,7 +84,7 @@ export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck,teac
   const available:Kind[]=!teacher?['slides','guide','video']:teacherView==='apresentacoes'?['slides']:teacherView==='provas'?['exam','quiz','game']:['guide','video'];
   const [kind,setKind]=useState<Kind>(available[0]);
   const [topic,setTopic]=useState(()=>new URLSearchParams(location.hash.split('?')[1]??'').get('tema')?.slice(0,350)??'');
-  const [pdf,setPdf]=useState<StudyPdf>();
+  const [attachment,setAttachment]=useState<StudyAttachment>();
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [active,setActive]=useState<string>(),[slide,setSlide]=useState(0),[answers,setAnswers]=useState(false);
   const [editing,setEditing]=useState<string>();
@@ -102,13 +102,24 @@ export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck,teac
     catch(reason) {if(!controller.signal.aborted)setError(reason instanceof Error?reason.message:'Tente novamente.');}
     finally {abort.current=null;setBusy(false);setNotice('');}
   }
+  function attach(file:File) {
+    void run(async signal=>{
+      setNotice('Lendo o arquivo…');
+      const {readStudyAttachment,readStudyPdf}=await import('./study-pdf');
+      const onOcrPage=(page:number,total:number)=>setNotice(total===1?'Reconhecendo texto…':`Reconhecendo página ${page} de ${total}…`);
+      const document=teacher?await readStudyAttachment(file,signal,onOcrPage):await readStudyPdf(file,signal,onOcrPage);
+      signal.throwIfAborted();
+      setAttachment(document);
+    });
+  }
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data=new FormData(event.currentTarget);
+    const subject=topic.trim()||(teacher&&attachment?`Conteúdo de ${attachment.name}`.slice(0,350):'');
     void run(async signal=>{
       setNotice('Montando o material com a IA…');
-      const document=pdf?(await import('./study-pdf')).pdfContext(pdf,topic):undefined;
-      const material=await api<Material>('study/material',{kind,topic,reference:data.get('reference'),stage:data.get('stage'),
+      const document=attachment?(await import('./study-pdf')).pdfContext(attachment,subject):undefined;
+      const material=await api<Material>('study/material',{kind,topic:subject,reference:data.get('reference'),stage:data.get('stage'),
         quantity:Number(data.get('quantity')),style:data.get('style'),document},signal);
       workspace.save(material);setActive(material.id);setSlide(0);setAnswers(false);
     });
@@ -124,22 +135,29 @@ export function MaterialStudio({teacher,onAsk,classroom=false,classroomDeck,teac
       onClose={()=>setEditing(undefined)} onSave={material=>{workspace.save(material);setActive(material.id);setSlide(0);setEditing(undefined);}}/>}
     {localEdition?<p className="notice">A geração de materiais com IA está disponível na edição com servidor.</p>:
       <div className="material-grid">
-        <form className="panel pad material-form" onSubmit={submit}>
+        <form className="panel pad material-form" onSubmit={submit} onPaste={teacher?event=>{
+          const image=Array.from(event.clipboardData.files).find(file=>/^image\/(png|jpeg|webp)$/i.test(file.type));
+          if(!image||abort.current)return;
+          event.preventDefault();
+          attach(image);
+        }:undefined}>
           <div className="material-formats" role="group" aria-label="Formato do material">{available.map(value=><button type="button" className="btn" key={value} aria-pressed={kind===value}
             onClick={()=>setKind(value)} disabled={busy}>{value==='video'?<Film size={16}/>:value==='slides'?<Presentation size={16}/>:value==='game'?<Gamepad2 size={16}/>:<FileText size={16}/>} {formats[value]}</button>)}</div>
-          <label className="input-label">Tema e objetivos<textarea value={topic} onChange={event=>setTopic(event.target.value)} minLength={3} maxLength={350} rows={3} required/></label>
+          <label className="input-label">Tema e objetivos<textarea value={topic} onChange={event=>setTopic(event.target.value)} minLength={3} maxLength={350} rows={3} required={!(teacher&&attachment)}/></label>
           <label className="input-label">Etapa<select name="stage" defaultValue="general"><option value="general">Formação livre</option><option value="fundamental">Ensino fundamental</option><option value="medio">Ensino médio</option><option value="superior">Ensino superior</option></select></label>
           {kind==='slides'&&<label className="input-label">Quantidade de slides<select name="quantity" defaultValue="7">{[5,7,9].map(n=><option key={n}>{n}</option>)}</select></label>}
           {(kind==='exam'||kind==='quiz'||kind==='game')&&<div className="inline wrap"><label className="input-label">Questões<select name="quantity">{[3,5,8,10].map(n=><option key={n}>{n}</option>)}</select></label>
             {kind!=='game'&&<label className="input-label">Tipo<select name="style"><option value="mixed">Mistas</option><option value="objective">Objetivas</option><option value="written">Discursivas</option></select></label>}</div>}
           <label className="input-label">Material de referência<textarea name="reference" maxLength={6000} rows={4} placeholder="Cole anotações, critérios ou um trecho da aula"/></label>
-          <label className="input-label">Apostila ou edital em PDF<input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event=>{
-            const file=event.target.files?.[0];event.currentTarget.value='';if(file)void run(async signal=>{
-              setNotice('Lendo PDF…');const {readStudyPdf}=await import('./study-pdf');
-              setPdf(await readStudyPdf(file,signal,(page,total)=>setNotice(`Reconhecendo página ${page} de ${total}…`)));
-            });
+          <label className="input-label">{teacher?'Anexar arquivo':'Apostila ou edital em PDF'}<input type="file"
+            accept={teacher?'.pdf,.docx,.png,.jpg,.jpeg,.webp':'application/pdf,.pdf'} disabled={busy} onChange={event=>{
+            const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)attach(file);
           }}/></label>
-          {pdf&&<p>{pdf.name} <button className="btn tiny" type="button" onClick={()=>setPdf(undefined)}>Remover</button></p>}
+          {teacher&&<small className="muted">Anexe PDF, DOCX, PNG, JPEG ou WebP, ou cole um print no campo de referência com Ctrl+V. A IA usa trechos do texto extraído.</small>}
+          {attachment&&<div className="inline wrap">
+            <span role="status">{attachment.name} · {attachment.kind==='image'?'Imagem com texto reconhecido':attachment.kind==='docx'?'Documento Word':attachment.ocrPages?`OCR em ${attachment.ocrPages} ${attachment.ocrPages===1?'página':'páginas'}`:'PDF lido'}</span>
+            <button className="btn tiny" type="button" disabled={busy} onClick={()=>setAttachment(undefined)}>Remover anexo</button>
+          </div>}
           <button className="btn primary" type="submit" disabled={busy||!workspace.ready}><Sparkles size={17}/> Gerar {formats[kind].toLowerCase()}</button>
           {notice&&<p role="status">{notice}</p>}
           {busy&&<button type="button" className="btn" onClick={()=>abort.current?.abort()}>Cancelar</button>}
